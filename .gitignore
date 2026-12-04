@@ -1,0 +1,21 @@
+# ROMs are not distributed
+roms/*
+!roms/README.md
+
+# Simulation
+sim/out/
+*.cf
+*.ghw
+*.vcd
+*.ppm
+
+# Vivado
+platform/*/vivado/build/
+*.jou
+*.log
+*.str
+.Xil/
+*.bit
+
+# Large PDF scans (remove this line if you want them in git)
+docs/hardware/*.pdf

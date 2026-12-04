@@ -1,0 +1,175 @@
+# Tiki-100 FPGA core for the ZX Spectrum Next – project summary
+
+*Context document for continuing the project in a new Claude session. Last updated 4 December 2026.*
+
+> **To Claude in a new session:** The user is a hobby programmer who repairs retro computers and makes YouTube videos about it. The user is new to VHDL/FPGA and has had a short introduction (entity/architecture, signals vs. variables, clocked processes = flip-flops, synthesis vs. simulation). Chat with the user in Norwegian, but **everything in the repository (docs, code, comments, messages) is written in English**. Keep the documentation (README files, this plan, `docs/research/`, `roms/README.md`) up to date continuously while working. Attach the schematics and the technical manual if needed.
+
+---
+
+## 1. Goal
+
+Build an FPGA core that recreates the Norwegian **Tiki-100 (Kontiki-100, Tiki Data/Noratom 1984)** on the user's **ZX Spectrum Next KS3** (third Kickstarter, board Issue 5). As far as we know there is no Tiki-100 FPGA core yet, neither for the Next nor for MiSTer. The only emulation is software (MAME `tiki100.cpp`, Djupdal's emulator).
+
+The project may also become a YouTube series ("Norwegian 80s computer reborn in FPGA").
+
+## 2. Target platform: ZX Spectrum Next KS3
+
+- **FPGA:** Xilinx **Artix-7 XC7A35T-2CSG324C**. Earlier Next models used a Spartan-6 XC6SLX16 (KS1) or an XC7A15T (KS2), and cores are NOT compatible between them.
+- **Tools:** AMD **Vivado**. The free edition supports the XC7A35T. The official Next core uses Vivado 2022.2 for Issue 4/5. ISE 14.7 is only for the old Issue 2 board.
+- **Resources:** approx. 33,000 logic cells and approx. 1.8 Mbit block RAM. All Tiki memory (64K RAM + 32K graphics + 8K ROM ≈ 0.85 Mbit) fits on-chip.
+- **Extra cores:**
+  - Placed in `c:/machines/<name>/` on the SD card, with the file `core.bit` (exactly this name).
+  - `core.cfg` is an optional text file:
+    - `name=` sets the name in the menu.
+    - `resource=FILE,PAGE` loads a file (e.g. a ROM) into SRAM.
+    - `userfile=SUBDIR,DESCRIPTION,PAGE,FLAGS,OFFSET` lets the user pick a file (e.g. a disk image).
+    - `config=PAGE,OFFSET` writes the Next configuration into SRAM.
+  - SRAM pages 0–31 can be used, but **not pages 16, 18 and 21** (used by the firmware).
+  - Cores are flashed to slots 8–31. Slots 0–7 are reserved for anti-brick and the Next core, so experimenting is safe.
+  - Start with **C** during hard reset (cores menu), or `.CORE NAME` in NextBASIC (8.3 name).
+  - An asterisk next to the slot number means `core.bit` has changed, and the menu offers an upgrade. The workflow is: build → copy → upgrade → test.
+- **The user has no MiSTer.** The Next is the main platform, but the Tiki core is kept platform-independent, so a MiSTer port (Cyclone V, Quartus, `emu` top level) is a small addition later.
+
+Details: [research/zxnext-ks3.md](research/zxnext-ks3.md)
+
+## 3. Tiki-100 hardware – facts (from schematics 29095-1…6 and "Teknisk beskrivelse rev. C")
+
+Where MAME or the PROM disagree with the manual, it is marked ⚠ and described in [research/mame-tiki100.md](research/mame-tiki100.md).
+
+### CPU and clocks
+- Z80A at 4 MHz, divided from an 8.00 MHz crystal (X1, U21 LS393 gives 4/2/1 MHz).
+- One extra clock period on every M1 (U39) for DRAM margins.
+- CPU access to graphics RAM is synchronised with SWCLK and can be stretched by 1–2 periods (VIWT → WAIT).
+- Memory decoding through PROM U4 (53LS140). 64K RAM = 8 × 64K×1 DRAM.
+- ROM: U10 plus an extra 28-pin socket (U9). ⚠ The ROM images are 8 KB (2764), not 4 KB (2732A).
+
+### System register, I/O 1C–1F (cleared on reset)
+| Bit | Name | Active | Function |
+|---|---|---|---|
+| 7 | LMP1 | low | Lamp (⚠ manual: "GRAFIKK", MAME: LOCK) |
+| 6 | MOTON | high | Floppy motor |
+| 5 | LMP0 | low | Lamp (⚠ manual: "LOCK", MAME: GRAFIKK) |
+| 4 | SDEN | high | Single density |
+| 3 | VIRE | high | Graphics RAM enable |
+| 2 | ROME | low | EPROM enable |
+| 1 | DRIS1 | high | Floppy drive 1 |
+| 0 | DRIS0 | high | Floppy drive 0 |
+
+### Address map (from PROM U4)
+| VIRE | ROME (bit 2) | 0000–3FFF | 4000–7FFF | 8000–BFFF | C000–FFFF |
+|---|---|---|---|---|---|
+| 0 | 0 | EPROM | RAM | RAM | RAM |
+| 0 | 1 | RAM | RAM | RAM | RAM |
+| 1 | 0 | EPROM | GFX | GFX | RAM |
+| 1 | 1 | GFX | GFX | RAM | RAM |
+
+⚠ The manual's table says VIRE=1/ROME=0 gives graphics in 0–32K and VIRE=1/ROME=1 is reserved. The decoded PROM (above) is authoritative.
+
+At start-up the monitor program copies itself to the top of RAM (F000 and up) and disables the EPROM.
+
+### I/O map (only A0–A4 decoded)
+| Addr | R/W | Function |
+|---|---|---|
+| 00–03 | read | Keyboard, one column per read (counter U21, mux 74159 U26) |
+| 00–03 | write | Reset the column counter |
+| 04/05 | r/w | Z80 DART (U28) channel A/B data |
+| 06/07 | r/w | DART channel A/B status/control |
+| 08/09 | r/w | Z80 PIO (U30) port A/B data |
+| 0A/0B | r/w | PIO A/B control |
+| 0C–0F | write | Graphics mode register |
+| 10 | r/w | FDC FD1767 (U29) status/command |
+| 11/12/13 | r/w | FDC track/sector/data |
+| 14–15 | write | Graphics colour register |
+| 16 | write | AY-3-8912 register select |
+| 17 | r/w | AY-3-8912 data (port A = scroll register) |
+| 18–1B | r/w | Z80 CTC (U27) channels 0–3 |
+| 1C–1F | write | System register |
+
+### Graphics
+- 32 kB graphics RAM organised as 16K × 16 bit (4 × 4416 DRAM). 128 bytes per line, 256 lines. Byte 0 is top left, byte 127 top right, byte 128 starts line 2.
+- CPU address: A1–A6 is the horizontal word (64 per line), A7–A14 is the line, A0 selects the byte (WE0/WE1, OE0/OE1).
+- **Mode register (0C):**
+  - bit 7 = write colour
+  - bit 6 unused
+  - bits 5–4 = mode (corrected after MAME): 00 = hold previous colour, 01 = 2 colours/1024 dots, 10 = 4 colours/512, 11 = 16 colours/256
+  - bits 3–0 = palette entry
+- **Colour register (14):** RRRGGGBB (bits 7–5 red, 4–2 green, 1–0 blue), i.e. 256 possible colours. ⚠ Stored inverted in the palette.
+- **Palette:** 16 × 8 bit (S189 U110/U111). Written at the end of HBLANK (MRAMW), repeated every line while bit 7 of the mode register is 1. This allows one colour change per line. Software must clear bit 7, set the colour, then set entry + bit 7.
+- **Scroll:** 8-bit value from AY-3-8912 port A (SCR0–7). It is added to the line address (U157/U158) **for both video and CPU access**.
+- **Timing:**
+  - The 20 MHz crystal X100 is the dot clock.
+  - A 16-bit word is read every 16th pulse, and the CPU gets access every 8th.
+  - Line 64 µs = 80 words × 16 dots: 64 active + 16 blanking. HBLANK approx. 13 µs, HSYNC 4.8 µs (= 6 words).
+  - VBLANK 3.6 ms, active picture 16.4 ms. That is approx. 312 lines, 50 Hz PAL.
+- **Pixel shifter:**
+  - Shift registers U102 (LS166) and U103/U104 (LS194) shift "downwards" (LSB first).
+  - U189 (LS253) selects the shift clock depending on the mode.
+  - Hold register U106 provides the 4-bit palette address. ⚠ According to MAME it latches the 4 lowest bits of the shift register, so in 2- and 4-colour mode the high palette bits are the *next* dots.
+- **Video output:** analogue RGB 0.3–1.0 V (resistor DAC R114–R128) with sync on all colours. DIN 0 is TTL RGB using the top bit (8 colours), DIN 1 is full RGB. There is also a PAL encoder (LM1886/LM1889) and a UHF modulator.
+
+### Other circuits
+- **Sound:** AY-3-8912 (U121) via buffer U45. BDIR/BC1 come from IORD/IOWR/VIP2 (U161). The output goes via R139/U164 to the speaker and phono.
+- **Floppy:**
+  - FD1767 controller.
+  - Data separation via 9216B (U40), LS174, LS153.
+  - Drive interface LS240 (U31).
+  - Formats: 90k, 200k, 400k and 800k. Default is 40 tracks.
+- **Serial:** Z80 DART with 75188/75189 drivers. Baud rate from the CTC (BAR0–2).
+- **Parallel/cassette:** Z80 PIO, cassette interface LM393 (U41).
+- **Keyboard:** matrix of 8 rows (R0–R7) × 12 columns (C1–C12), see sheet 6. Lamps GRAFIKK and LOCK.
+- **Expansion bus:** 50-pin connectors P7/P10/P12 with the full CPU bus, video addresses and sync.
+
+## 4. What has been built
+
+| File | Status |
+|---|---|
+| `rtl/tiki/tiki_video.vhd` | Graphics subsystem, corrected against MAME. See [rtl/tiki/README.md](../rtl/tiki/README.md) |
+| `sim/tb/tb_tiki_video.vhd` | Self-checking testbench, all four modes match a MAME-based reference model dot for dot. See [sim/README.md](../sim/README.md) |
+| `tools/decode_prom.py` | Decodes PROM U4 into the memory map, and can emit it as a VHDL constant |
+| `tools/ppm2png.py` | Converts testbench frames to PNG |
+| `platform/zxnext_ks3/constraints/reference/zxnext_pins_issue5.xdc` | Official KS3 pin file (GPL v3) |
+| `roms/` | `tikirom-2.03w.u10` and `53ls140.u4` (local only, ignored by git) |
+
+Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`, on the user PATH), Python 3.12. Vivado is **not** installed yet.
+
+## 5. Open questions / assumptions to verify
+
+1. ✅ **Bit order:** MAME confirms that A0=0 is the left half and that the word is shifted out LSB first.
+2. ✅ **Hold register U106:** implemented as in MAME (4 lowest bits of the shift register, mode bits 00 = hold, 01 = 2 colours, 10 = 4 colours, 11 = 16 colours, palette stored inverted).
+3. **HSYNC/VSYNC placement** within the blanking period. The manual mentions "65 line periods", while 3.6 ms VBLANK is approx. 56 lines. Must be read from U113–U115/U149–U150 or measured on a real machine.
+4. ✅ **Mode 10:** according to MAME this is 4 colours / 512. Should still be checked against pages 1.30–1.31 of the manual.
+5. ✅ **Next KS3 pins:** `zxnext_pins_issue5.xdc` is in `platform/zxnext_ks3/constraints/reference/`. Note that the VGA output uses DDR (4 pins per colour), see [research/zxnext-ks3.md](research/zxnext-ks3.md).
+6. ✅ **ROM dump:** `roms/tikirom-2.03w.u10` (8 KB, monitor v2.03 W, 1985-02-25) matches MAME. `roms/53ls140.u4` has a different CRC than the MAME dump but gives a sensible memory map. See [roms/README.md](../roms/README.md).
+7. Whether the user has a monitor that accepts **15 kHz RGB** (e.g. 1084S/SCART). If so, the first test can skip the line doubler. Asked, not yet answered.
+8. **Lamp bits** in the system register: the manual and MAME disagree on which of bit 5/7 is GRAFIKK vs. LOCK. Check sheet 1 of the schematics.
+
+## 6. Architecture principles (decided)
+
+- **Platform-independent Tiki core** (CPU, memory, video, I/O, keyboard) in `rtl/tiki/`, with thin top levels per platform in `platform/` (Next now, maybe MiSTer later). Plain VHDL only, no vendor primitives in the core.
+- **The core is faithful to the original.** Optional adaptations live in separate modules *after* the core: display mode (colour / black and white / green / amber), a colour curve imitating the resistor DAC, "digital" 8 colours, scanlines, 15/31 kHz and CPU turbo.
+- **Configuration** through `core.cfg` (`config=`), hotkeys or a simple menu in the core. Build parameters are set with generics.
+- **ROMs** are never committed or built into the bitstream. They are loaded from the SD card with `resource=`.
+- **Licence:** GPL-3.0-or-later (decided 4 December 2026). `LICENSE` is in the root and every source file has an SPDX line. Third-party code must be GPL v3 compatible.
+- **Language:** everything in the repository is English (decided 4 December 2026).
+- **Reuse existing HDL where possible:** T80 (Z80), an AY-3-8910 implementation, CTC/DART/PIO implementations. See [rtl/third_party/README.md](../rtl/third_party/README.md).
+
+## 7. Plan / milestones
+
+1. ✅ Video module + testbench
+2. ✅ Run the testbench (GHDL 6.1.0) and fix errors. The video is corrected against MAME. The testbench checks all four modes dot for dot against a reference model (`sim/run_tb_video.ps1`)
+3. ⬜ Install Vivado, build a minimal "hello world" core (test picture on VGA) from the KS3 `.xdc`, and verify the whole chain Vivado → `c:/machines/tiki100/core.bit` → C menu → screen
+4. ⬜ Line doubler 15 → 31 kHz for VGA/HDMI (can be skipped for the first test if a 15 kHz monitor is available)
+5. ⬜ Top level: T80 + ROM (loaded via `resource=` in `core.cfg`) + 64K RAM + memory map (PROM table) / system register + video. Milestone: the monitor ROM starts and shows its start-up screen
+6. ⬜ AY-3-8912 (sound + scroll), CTC, keyboard matrix (Next keyboard → Tiki matrix)
+7. ⬜ Floppy: simplified FD1767 reading a disk image loaded into SRAM with `userfile=` (simplest), later possibly directly from SD
+8. ⬜ DART/PIO, optional display modes and configuration
+9. ⬜ (Optional) MiSTer port
+
+## 8. Sources and references
+
+- Kontiki-100 main board schematics, Noratom 29095-1 to -6 (1983): CPU/memory, I/O, video RAM/address mux, video scan/pixel shifter, connectors/modulator, keyboard/power supply. See [hardware/README.md](hardware/README.md).
+- "Kontiki-100 Teknisk beskrivelse rev. C" (144 pages, PDF owned by the user). Key pages: 1.5–1.6 (CPU, system register, address map), 1.9 (I/O map), 1.28–1.35 (graphics).
+- The MAME driver `tiki100.cpp` is the reference for behaviour.
+- tiki100.blogspot.com: hardware notes (scroll affects CPU access, palette per line).
+- specnext.com/multicore: how extra cores are installed.
+- Source code of the ZX Spectrum Next core (gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA): KS3 pins (`.xdc`), top level, AY.

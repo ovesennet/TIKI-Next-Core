@@ -1,0 +1,94 @@
+# Tiki-100 FPGA core
+
+An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z80 computer from Tiki Data / Noratom (1984) that was used in many Norwegian schools in the 1980s.
+
+The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
+
+> **Status: early development.** The core does not run on the Next yet. The graphics subsystem is written and verified in simulation. See [Progress](#progress).
+
+## The Tiki-100 at a glance
+
+| | |
+|---|---|
+| CPU | Z80A, 4 MHz |
+| Memory | 64 KB RAM, 32 KB graphics RAM, 8 KB monitor ROM |
+| Graphics | 1024×256 (2 colours), 512×256 (4 colours), 256×256 (16 colours). Palette of 256 colours, hardware scrolling |
+| Sound | AY-3-8912 |
+| I/O | Z80 CTC, DART (2 × serial), PIO (parallel/cassette), FD1767 floppy controller |
+| OS | TIKO (CP/M compatible), booted from floppy |
+
+## Progress
+
+| | Part | Status |
+|---|---|---|
+| ✅ | Graphics: RAM, modes, palette, pixel shifter | Simulated. Matches MAME dot for dot in all modes |
+| ✅ | Memory map from PROM U4 | Decoded |
+| ⬜ | "Hello world" on the Next KS3 (test picture on VGA) | |
+| ⬜ | Line doubler 15 → 31 kHz (VGA/HDMI) | |
+| ⬜ | Z80 + ROM + RAM + system register → monitor boots | |
+| ⬜ | Sound (AY), CTC and keyboard | |
+| ⬜ | Floppy (disk images from SD card) | |
+| ⬜ | Serial/parallel, display options, MiSTer port | |
+
+Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)
+
+## Using it on the ZX Spectrum Next
+
+*Applies once the first version is ready.*
+
+1. Copy `core.bit` and `core.cfg` to `c:/machines/tiki100/` on the Next's SD card.
+2. Put the ROM file `tikirom-2.03w.u10` in the same folder. The ROM is **not** included with the project. You must dump it from your own machine. See [roms/README.md](roms/README.md) for checksums.
+3. Hold **C** during a hard reset to open the cores menu, and flash the core to a free slot (8–31).
+4. Start the core from the menu, or with `.CORE TIKI100` in NextBASIC.
+
+Requires Next firmware 1.26 or later.
+
+## Building from source
+
+You need:
+
+- **[GHDL](https://github.com/ghdl/ghdl/releases)** 6.x for simulation
+- **Python 3** for the helper scripts in `tools/`
+- **AMD Vivado** (the free edition is enough) to build for the Next KS3 (Artix-7 XC7A35T)
+
+Run the tests:
+
+```powershell
+./sim/run_tb_video.ps1
+```
+
+The Vivado build is not set up yet. It will live in `platform/zxnext_ks3/vivado/`.
+
+## Repository layout
+
+| Folder | Contents |
+|---|---|
+| [`rtl/tiki/`](rtl/tiki/) | The Tiki-100 core, platform-independent VHDL |
+| [`rtl/common/`](rtl/common/) | Shared helper modules (line doubler etc.) |
+| [`rtl/third_party/`](rtl/third_party/) | Reused code (T80, AY …) under its own licences |
+| [`platform/zxnext_ks3/`](platform/zxnext_ks3/) | Top level, pins, build and SD card files for the Next KS3 |
+| [`sim/`](sim/) | Testbenches and run scripts |
+| [`tools/`](tools/) | Helper scripts (PROM decoder, image conversion) |
+| [`docs/`](docs/) | Plan, research and hardware documentation |
+| [`roms/`](roms/) | Put your own ROM dumps here. Ignored by git |
+
+## Documentation
+
+- [Project plan and hardware facts](docs/tiki100-fpga-plan.md)
+- [Findings from the MAME driver](docs/research/mame-tiki100.md): video, memory map, I/O, keyboard
+- [The ZX Spectrum Next KS3 as a platform](docs/research/zxnext-ks3.md)
+
+## Sources and thanks
+
+- Kontiki-100 main board schematics (Noratom 29095-1…6) and "Kontiki-100 Teknisk beskrivelse rev. C"
+- [MAME](https://github.com/mamedev/mame): the `tiki100.cpp` driver by Curt Coder and Frode van der Meeren
+- [tiki100.blogspot.com](https://tiki100.blogspot.com/) for hardware notes
+- [ZX Spectrum Next FPGA](https://gitlab.com/SpectrumNext/ZX_Spectrum_Next_FPGA) (SpecNext Ltd, GPL v3) for KS3 pins and platform details
+
+## Licence
+
+This project is licensed under the **GNU General Public License version 3 or later** (`GPL-3.0-or-later`), see [LICENSE](LICENSE). Source files carry an `SPDX-License-Identifier` line at the top.
+
+Third-party code in [`rtl/third_party/`](rtl/third_party/) and [`platform/zxnext_ks3/constraints/reference/`](platform/zxnext_ks3/constraints/reference/) keeps its own licence. All of it is GPL v3 compatible.
+
+The Tiki-100 ROMs are copyrighted and are not distributed with this project.
