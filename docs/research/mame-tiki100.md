@@ -108,6 +108,8 @@ The ROMs are 8 KB (2764), not 4 KB (2732A) as the plan originally said about U10
 
 `(port & FF) >> 2` selects the device. Only ports 00–1F are used internally. Higher ports go to the expansion bus.
 
+⚠ **The real board only decodes A0–A4**, so ports 20–FF mirror 00–1F (unless an expansion card responds). The v2.03 W monitor relies on this: its very first I/O write is `OUT (7F),A` with A = 20 to the system register. MAME's `switch` ignores port 7F, which is harmless there because 20 only turns off the GRAFIKK lamp. Our core decodes A4–A2 like the hardware.
+
 | Port | Read | Write |
 |---|---|---|
 | 00–03 | Keyboard: next column | Reset the column counter |

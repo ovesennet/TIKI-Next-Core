@@ -1,0 +1,300 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 Tommy Ovesen
+-- ============================================================================
+-- tiki100_core.vhd  -  Tiki-100 machine core (platform independent)
+--
+-- Contents:
+--   * Z80 (T80se) at 4 MHz through the clock enable ce_cpu
+--   * 64 KB main RAM, 8 KB monitor ROM (loaded through the rom_* port)
+--   * Memory decoder (PROM U4 table) and system register (I/O 1C-1F)
+--   * Graphics subsystem (tiki_video)
+--   * Keyboard column reader (I/O 00-03) with the 4-bit column counter
+--   * Minimal AY-3-8912 register file: only register 14 (port A = scroll)
+--     is used. No sound yet.
+--
+-- Not implemented yet (reads return FF, writes are ignored):
+--   DART (04-07), PIO (08-0B), FDC (10-13), CTC (18-1B), interrupts,
+--   the extra M1 wait state and the VIWT wait states for graphics access.
+--
+-- All writes are level-sensitive while WR_n is low, which is harmless for
+-- RAM and registers and avoids depending on exactly when the T80 drives its
+-- data bus.
+-- ============================================================================
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity tiki100_core is
+  port (
+    clk        : in  std_logic;
+    reset      : in  std_logic;                       -- active high
+    ce_pix     : in  std_logic;                       -- 20 MHz dot clock enable
+    ce_cpu     : in  std_logic;                       -- 4 MHz CPU clock enable
+
+    -- ROM loading (e.g. from SRAM on the Next, or from the testbench).
+    -- Write while reset is held.
+    rom_wr     : in  std_logic;
+    rom_addr   : in  std_logic_vector(12 downto 0);
+    rom_data   : in  std_logic_vector(7 downto 0);
+
+    -- Keyboard matrix: keys(col*8 + row) = '1' when the key is pressed.
+    -- Columns 0-11 correspond to Y1-Y12 in MAME.
+    keys       : in  std_logic_vector(12*8-1 downto 0);
+
+    -- Video (native 15 kHz timing)
+    rgb        : out std_logic_vector(7 downto 0);    -- RRRGGGBB
+    de         : out std_logic;
+    hsync_n    : out std_logic;
+    vsync_n    : out std_logic;
+
+    -- Lamps on the keyboard (1 = lit)
+    led_grafikk : out std_logic;
+    led_lock    : out std_logic;
+
+    -- Debug
+    sysreg_out : out std_logic_vector(7 downto 0)
+  );
+end entity;
+
+architecture rtl of tiki100_core is
+
+  -- CPU bus
+  signal cpu_a       : std_logic_vector(15 downto 0);
+  signal cpu_do      : std_logic_vector(7 downto 0);
+  signal cpu_di      : std_logic_vector(7 downto 0);
+  signal mreq_n      : std_logic;
+  signal iorq_n      : std_logic;
+  signal rd_n        : std_logic;
+  signal wr_n        : std_logic;
+  signal m1_n        : std_logic;
+  signal reset_n     : std_logic;
+
+  signal mem_wr, io_rd, io_wr : std_logic;
+  signal io_rd_d     : std_logic := '0';
+
+  -- Memory
+  type ram_t is array (0 to 65535) of std_logic_vector(7 downto 0);
+  type rom_t is array (0 to 8191)  of std_logic_vector(7 downto 0);
+  signal ram         : ram_t := (others => (others => '0'));
+  signal rom         : rom_t := (others => (others => '1'));
+  signal ram_q       : std_logic_vector(7 downto 0);
+  signal rom_q       : std_logic_vector(7 downto 0);
+
+  signal sel_rom0, sel_rom1, sel_vir, sel_ram0 : std_logic;
+
+  -- System register (1C-1F)
+  signal sysreg      : std_logic_vector(7 downto 0) := (others => '0');
+
+  -- Graphics
+  signal vid_dout    : std_logic_vector(7 downto 0);
+  signal vid_we      : std_logic;
+
+  -- AY-3-8912 (register file only)
+  type ay_regs_t is array (0 to 15) of std_logic_vector(7 downto 0);
+  signal ay_regs     : ay_regs_t := (others => (others => '0'));
+  signal ay_addr     : std_logic_vector(3 downto 0) := (others => '0');
+
+  -- Keyboard
+  signal key_col     : unsigned(3 downto 0) := (others => '0');
+  signal key_data    : std_logic_vector(7 downto 0);
+
+  -- I/O device select from A4..A2
+  signal io_dev      : std_logic_vector(2 downto 0);
+
+begin
+
+  reset_n <= not reset;
+
+  ---------------------------------------------------------------------------
+  -- CPU
+  ---------------------------------------------------------------------------
+
+  cpu : entity work.T80se
+    generic map (
+      Mode    => 0,
+      T2Write => 1,
+      IOWait  => 1
+    )
+    port map (
+      RESET_n => reset_n,
+      CLK_n   => clk,
+      CLKEN   => ce_cpu,
+      WAIT_n  => '1',
+      INT_n   => '1',
+      NMI_n   => '1',
+      BUSRQ_n => '1',
+      M1_n    => m1_n,
+      MREQ_n  => mreq_n,
+      IORQ_n  => iorq_n,
+      RD_n    => rd_n,
+      WR_n    => wr_n,
+      RFSH_n  => open,
+      HALT_n  => open,
+      BUSAK_n => open,
+      A       => cpu_a,
+      DI      => cpu_di,
+      DO      => cpu_do
+    );
+
+  mem_wr <= not mreq_n and not wr_n;
+  io_rd  <= not iorq_n and not rd_n and m1_n;   -- M1 + IORQ is an interrupt acknowledge
+  io_wr  <= not iorq_n and not wr_n;
+
+  io_dev <= cpu_a(4 downto 2);
+
+  ---------------------------------------------------------------------------
+  -- Memory
+  ---------------------------------------------------------------------------
+
+  memdec : entity work.tiki_memdec
+    port map (
+      mdis => '1',
+      vire => sysreg(3),
+      rome => sysreg(2),
+      a    => cpu_a(15 downto 13),
+      rom0 => sel_rom0,
+      rom1 => sel_rom1,
+      vir  => sel_vir,
+      ram0 => sel_ram0
+    );
+
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if mem_wr = '1' and sel_ram0 = '1' then
+        ram(to_integer(unsigned(cpu_a))) <= cpu_do;
+      end if;
+      ram_q <= ram(to_integer(unsigned(cpu_a)));
+    end if;
+  end process;
+
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if rom_wr = '1' then
+        rom(to_integer(unsigned(rom_addr))) <= rom_data;
+      end if;
+      rom_q <= rom(to_integer(unsigned(cpu_a(12 downto 0))));
+    end if;
+  end process;
+
+  vid_we <= mem_wr and sel_vir;
+
+  ---------------------------------------------------------------------------
+  -- Graphics
+  ---------------------------------------------------------------------------
+
+  video : entity work.tiki_video
+    port map (
+      clk      => clk,
+      ce_pix   => ce_pix,
+      reset    => reset,
+      cpu_addr => cpu_a(14 downto 0),
+      cpu_din  => cpu_do,
+      cpu_dout => vid_dout,
+      cpu_we   => vid_we,
+      io_addr  => cpu_a(4 downto 0),
+      io_din   => cpu_do,
+      io_wr    => io_wr,
+      scroll   => ay_regs(14),
+      rgb      => rgb,
+      de       => de,
+      hsync_n  => hsync_n,
+      vsync_n  => vsync_n
+    );
+
+  ---------------------------------------------------------------------------
+  -- I/O writes: system register, AY, keyboard counter reset
+  ---------------------------------------------------------------------------
+
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if reset = '1' then
+        sysreg  <= (others => '0');
+        ay_addr <= (others => '0');
+        ay_regs <= (others => (others => '0'));
+        key_col <= (others => '0');
+      else
+        io_rd_d <= io_rd;
+
+        if io_wr = '1' then
+          case io_dev is
+            when "000" =>                                   -- 00-03 KEYS
+              key_col <= (others => '0');
+            when "101" =>                                   -- 14-17 VIPS
+              if cpu_a(1 downto 0) = "10" then              -- 16: AY address
+                ay_addr <= cpu_do(3 downto 0);
+              elsif cpu_a(1 downto 0) = "11" then           -- 17: AY data
+                ay_regs(to_integer(unsigned(ay_addr))) <= cpu_do;
+              end if;
+            when "111" =>                                   -- 1C-1F SYL
+              sysreg <= cpu_do;
+            when others =>
+              null;
+          end case;
+        end if;
+
+        -- Keyboard: the column counter steps after each read of 00-03
+        if io_rd_d = '1' and io_rd = '0' and io_dev = "000" then
+          key_col <= key_col + 1;
+        end if;
+      end if;
+    end if;
+  end process;
+
+  ---------------------------------------------------------------------------
+  -- Read data multiplexer
+  ---------------------------------------------------------------------------
+
+  process (key_col, keys)
+    variable c : integer;
+  begin
+    c := to_integer(key_col);
+    if c < 12 then
+      key_data <= not keys(c*8 + 7 downto c*8);     -- active low
+    else
+      key_data <= (others => '1');
+    end if;
+  end process;
+
+  process (all)
+  begin
+    -- Memory data follows the address only (not the strobes), so it is valid
+    -- whenever the T80 samples it.
+    cpu_di <= (others => '1');
+    if iorq_n = '1' then
+      if sel_rom0 = '1' then
+        cpu_di <= rom_q;
+      elsif sel_rom1 = '1' then
+        cpu_di <= (others => '1');                   -- empty socket U9
+      elsif sel_vir = '1' then
+        cpu_di <= vid_dout;
+      elsif sel_ram0 = '1' then
+        cpu_di <= ram_q;
+      end if;
+    elsif io_rd = '1' then
+      case io_dev is
+        when "000" =>
+          cpu_di <= key_data;
+        when "101" =>
+          if cpu_a(1 downto 0) = "11" then
+            cpu_di <= ay_regs(to_integer(unsigned(ay_addr)));
+          end if;
+        when others =>
+          null;                                      -- not implemented: FF
+      end case;
+    end if;
+  end process;
+
+  ---------------------------------------------------------------------------
+  -- Outputs
+  ---------------------------------------------------------------------------
+
+  -- MAME: bit 5 = _LMP0 (GRAFIKK), bit 7 = _LMP1 (LOCK). Active low.
+  led_grafikk <= not sysreg(5);
+  led_lock    <= not sysreg(7);
+  sysreg_out  <= sysreg;
+
+end architecture;

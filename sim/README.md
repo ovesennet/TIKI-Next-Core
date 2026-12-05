@@ -8,6 +8,39 @@ out/      Results (.ppm/.png, GHDL libraries). Ignored by git
 run_*.ps1 One script per testbench
 ```
 
+## `tb_tiki100_core` – boot the whole machine
+
+```powershell
+./sim/run_tb_core.ps1 -RunMs 2500 -SnapFrames 25
+```
+
+Needs `roms/tikirom-2.03w.u10`. The testbench loads the ROM through the core's ROM port, releases reset and runs the Z80 for `RunMs` milliseconds of machine time with no keys pressed. It writes:
+
+- `sim/out/tiki_boot_<n>.ppm/.png`: the screen every `SnapFrames` frames (25 frames = 0.5 s)
+- a trace of every system register write and the program counter (via a VHDL-2008 external name into the T80) every `TRACE_MS` ms
+
+This is an exploratory testbench, not a pass/fail test. Speed: approx. 26 seconds per 40 ms of machine time, so a 2.5 s boot takes approx. 25–30 minutes. T80 needs the GHDL options `-frelaxed -fsynopsys`.
+
+What the monitor does at power-on (v2.03 W):
+
+| Time (approx.) | ROM address | What |
+|---|---|---|
+| 0 | 0000 | `DI`, jump to 003F, `SP` = FFFC, system register = 20 (port 7F) |
+| 0–0.9 s | 004E | RAM test 4000–FFFF (write/compare/restore every byte) |
+| 0.9 s | 0064 | ROM checksum 0006–1FFF |
+| 0.9–1.2 s | 0081 | Blinks the GRAFIKK lamp twice (0x6000 delay loops), or more on errors |
+| 1.2–1.4 s | 0096 | Copies code to C000, E000 and F000 and jumps to C000 |
+| 1.4 s | C000 | IM 2, I/O init tables (OTIR), system register = B5 (ROM off), `EI` |
+| 1.4–1.7 s | E1xx | Clears the screen and prints the banner. VIRE is toggled (B5/BD) around every graphics RAM access |
+| 1.7 s | – | System register = F5: floppy motor on |
+| 1.7–2.5 s | F2CD | Delay loop (waiting for the drive), then the floppy boot would start |
+
+**Result (5 December 2026):** the banner appears after approx. 2 s of machine time:
+
+![First boot in simulation](../docs/images/first-boot-simulation.png)
+
+The next step is a minimal FDC so the monitor can report "no disk" and show the boot prompt.
+
 ## `tb_tiki_video` – graphics subsystem
 
 ```powershell

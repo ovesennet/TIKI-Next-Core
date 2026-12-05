@@ -4,7 +4,11 @@ An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z
 
 The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
 
-> **Status: early development.** The core does not run on the Next yet. The graphics subsystem is written and verified in simulation. See [Progress](#progress).
+> **Status: early development.** The core does not run on the Next yet. In simulation the machine boots the original monitor ROM and prints its banner. See [Progress](#progress).
+
+![The Tiki-100 monitor booting in simulation](docs/images/first-boot-simulation.png)
+
+*The original v2.03 W monitor ROM running on the core in GHDL, 2 seconds after power-on.*
 
 ## The Tiki-100 at a glance
 
@@ -22,10 +26,10 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | | Part | Status |
 |---|---|---|
 | ✅ | Graphics: RAM, modes, palette, pixel shifter | Simulated. Matches MAME dot for dot in all modes |
-| ✅ | Memory map from PROM U4 | Decoded |
-| ⬜ | "Hello world" on the Next KS3 (test picture on VGA) | |
+| ✅ | Memory map from PROM U4 | Decoded and implemented as a lookup table |
+| ✅ | Z80 + ROM + RAM + system register → monitor boots | In simulation: the v2.03 W monitor runs its RAM/ROM tests and prints its banner |
+| ⬜ | "Hello world" on the Next KS3 (test picture on VGA) | Waiting for Vivado |
 | ⬜ | Line doubler 15 → 31 kHz (VGA/HDMI) | |
-| ⬜ | Z80 + ROM + RAM + system register → monitor boots | |
 | ⬜ | Sound (AY), CTC and keyboard | |
 | ⬜ | Floppy (disk images from SD card) | |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
@@ -51,10 +55,14 @@ You need:
 - **Python 3** for the helper scripts in `tools/`
 - **AMD Vivado** (the free edition is enough) to build for the Next KS3 (Artix-7 XC7A35T)
 
-Run the tests:
+Run the video test and the boot simulation (the boot needs your own ROM in `roms/` and takes approx. 30 minutes):
 
 ```powershell
 ./sim/run_tb_video.ps1
+```
+
+```powershell
+./sim/run_tb_core.ps1 -RunMs 2500 -SnapFrames 25
 ```
 
 The Vivado build is not set up yet. It will live in `platform/zxnext_ks3/vivado/`.

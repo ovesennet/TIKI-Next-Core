@@ -125,6 +125,10 @@ At start-up the monitor program copies itself to the top of RAM (F000 and up) an
 |---|---|
 | `rtl/tiki/tiki_video.vhd` | Graphics subsystem, corrected against MAME. See [rtl/tiki/README.md](../rtl/tiki/README.md) |
 | `sim/tb/tb_tiki_video.vhd` | Self-checking testbench, all four modes match a MAME-based reference model dot for dot. See [sim/README.md](../sim/README.md) |
+| `rtl/tiki/tiki100_core.vhd` | The machine: T80, RAM, ROM port, memory decoder, system register, I/O decoding, keyboard columns, AY register file. Boots the monitor in simulation |
+| `rtl/tiki/tiki_memdec.vhd` | PROM U4 as a 64 × 4 table |
+| `rtl/third_party/t80/` | T80 v351 (BSD-style), see `SOURCE.md` |
+| `sim/tb/tb_tiki100_core.vhd` | Boot testbench: loads the ROM, runs, saves screenshots and a PC/system register trace |
 | `tools/decode_prom.py` | Decodes PROM U4 into the memory map, and can emit it as a VHDL constant |
 | `tools/ppm2png.py` | Converts testbench frames to PNG |
 | `platform/zxnext_ks3/constraints/reference/zxnext_pins_issue5.xdc` | Official KS3 pin file (GPL v3) |
@@ -159,7 +163,7 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
 2. ✅ Run the testbench (GHDL 6.1.0) and fix errors. The video is corrected against MAME. The testbench checks all four modes dot for dot against a reference model (`sim/run_tb_video.ps1`)
 3. ⬜ Install Vivado, build a minimal "hello world" core (test picture on VGA) from the KS3 `.xdc`, and verify the whole chain Vivado → `c:/machines/tiki100/core.bit` → C menu → screen
 4. ⬜ Line doubler 15 → 31 kHz for VGA/HDMI (can be skipped for the first test if a 15 kHz monitor is available)
-5. ⬜ Top level: T80 + ROM (loaded via `resource=` in `core.cfg`) + 64K RAM + memory map (PROM table) / system register + video. Milestone: the monitor ROM starts and shows its start-up screen
+5. 🟡 Top level: T80 + ROM (loaded via `resource=` in `core.cfg`) + 64K RAM + memory map (PROM table) / system register + video. Milestone: the monitor ROM starts and shows its start-up screen. **Reached in simulation on 5 December 2026** (`rtl/tiki/tiki100_core.vhd`, `sim/run_tb_core.ps1`): the banner appears after 2 s. The monitor then turns on the floppy motor and waits. Remaining: a minimal FDC so it reaches the boot prompt, and running it on the Next
 6. ⬜ AY-3-8912 (sound + scroll), CTC, keyboard matrix (Next keyboard → Tiki matrix)
 7. ⬜ Floppy: simplified FD1767 reading a disk image loaded into SRAM with `userfile=` (simplest), later possibly directly from SD
 8. ⬜ DART/PIO, optional display modes and configuration

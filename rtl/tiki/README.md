@@ -13,7 +13,19 @@ Conventions:
 
 | File | Status | Description |
 |---|---|---|
+| `tiki100_core.vhd` | Boots the v2.03 W monitor in simulation and shows the banner | The machine: T80, 64K RAM, 8K ROM, memory decoder, system register, I/O decoding, keyboard columns, AY register file (scroll only), video |
+| `tiki_memdec.vhd` | Table generated from the PROM dump | Memory decoder: bit-exact copy of PROM U4 as a 64 × 4 table |
 | `tiki_video.vhd` | Simulated, self-checking testbench | Graphics RAM, mode and colour registers, palette, pixel shifter and timing |
+
+### `tiki100_core`
+
+- **Clocks:** one system clock `clk` with two enables: `ce_pix` (20 MHz dot clock) and `ce_cpu` (4 MHz). The testbench uses a 20 MHz `clk` with `ce_pix` = 1 and `ce_cpu` every 5th clock.
+- **CPU:** T80se (from `rtl/third_party/t80/`), Z80 mode. No interrupts yet (`INT_n` = 1).
+- **ROM loading:** the 8 KB monitor ROM is written through `rom_wr`/`rom_addr`/`rom_data` while reset is held. On the Next this will come from SRAM (`resource=` in `core.cfg`). The ROM is never part of the bitstream.
+- **Memory:** `tiki_memdec` selects ROM0 (U10), ROM1 (empty socket U9, reads FF), graphics RAM or main RAM from VIRE, ROME and A15–A13. Read data follows the address only, so it is valid whenever the T80 samples it. Writes are level-sensitive while `WR_n` is low.
+- **I/O decoding:** only A4–A2 (and A1–A0 inside a device) are decoded, as on the real board. The monitor writes the system register through port `7F`, which works because A5–A7 are ignored.
+- **Keyboard:** `keys(col*8 + row)` = 1 when pressed, columns 0–11 = Y1–Y12 in MAME. Reading port 00–03 returns the current column (active low) and steps the 4-bit column counter. Writing resets it.
+- **Not implemented yet:** DART, PIO, FDC, CTC (reads FF), sound, interrupts, the M1 wait state and the graphics access wait states.
 
 ### `tiki_video`
 
