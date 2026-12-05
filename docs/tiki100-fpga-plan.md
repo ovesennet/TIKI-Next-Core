@@ -134,9 +134,11 @@ At start-up the monitor program copies itself to the top of RAM (F000 and up) an
 | `platform/zxnext_ks3/constraints/reference/zxnext_pins_issue5.xdc` | Official KS3 pin file (GPL v3) |
 | `platform/zxnext_ks3/constraints/tiki100_ks3.xdc` | Our pin file: only the ports we use, copied from the reference |
 | `platform/zxnext_ks3/rtl/ks3_vga_ddr.vhd` | KS3 DDR VGA output (ODDRs, as in the Next top level) |
-| `platform/zxnext_ks3/rtl/ks3_hdmi_out.vhd` | KS3 HDMI output (DVI signalling, no audio yet) |
+| `platform/zxnext_ks3/rtl/ks3_hdmi_out.vhd` | KS3 HDMI output (DVI signalling, no audio yet), ODDR or OSERDESE2 serializer |
+| `platform/zxnext_ks3/rtl/tiki100_top_ks3.vhd`, `constraints/tiki100_top_ks3.xdc` | The Tiki-100 core on the KS3: clocks, ROM loader from SRAM, 1440×576 VGA/HDMI |
+| `rtl/tiki/tiki_video_hd.vhd`, `sim/tb/tb_tiki_video_hd.vhd` | HDMI/VGA picture (1440 × 576 or 1280 × 720) from graphics RAM, and its self-checking testbench |
 | `rtl/common/tmds_encoder.vhd`, `sim/tb/tb_tmds_encoder.vhd` | Own TMDS encoder (from the DVI spec) and its self-checking testbench |
-| `platform/zxnext_ks3/rtl/ks3_hello_top.vhd` | "Hello world": 720×576@50 test picture on VGA and HDMI. Builds with timing met, **not yet tested on the board** |
+| `platform/zxnext_ks3/rtl/ks3_hello_top.vhd` | "Hello world": 720×576@50 test picture on VGA and HDMI. Runs on the KS3 |
 | `platform/zxnext_ks3/vivado/build.tcl`, `build.ps1` | Scripted non-project Vivado build → `vivado/build/<top>/core3.bit`, also copied to `sdcard/machines/tiki100/` |
 | `platform/zxnext_ks3/sdcard/machines/tiki100/core.cfg`, `core.nxi` | Name, maker, year and the picture for the cores menu (firmware 26.11) |
 | `tools/mknxi.py`, `tools/make_core_picture.py` | Make the `core.nxi` menu picture (258 × 108) |
@@ -169,9 +171,9 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
 
 1. ✅ Video module + testbench
 2. ✅ Run the testbench (GHDL 6.1.0) and fix errors. The video is corrected against MAME. The testbench checks all four modes dot for dot against a reference model (`sim/run_tb_video.ps1`)
-3. 🟡 Install Vivado, build a minimal "hello world" core (test picture on VGA) from the KS3 `.xdc`, and verify the whole chain Vivado → `c:/machines/tiki100/core3.bit` → C menu → screen. **Bitstream built on 5 December 2026** (`ks3_hello_top`, VGA + HDMI 720×576@50, WNS +3.6 ns, 250 LUTs). Remaining: test on the user's Next
-4. ⬜ Line doubler 15 → 31 kHz for VGA/HDMI (can be skipped for the first test if a 15 kHz monitor is available)
-5. 🟡 Top level: T80 + ROM (loaded via `resource=` in `core.cfg`) + 64K RAM + memory map (PROM table) / system register + video. Milestone: the monitor ROM starts and shows its start-up screen. **Reached in simulation on 5 December 2026** (`rtl/tiki/tiki100_core.vhd`, `sim/run_tb_core.ps1`): the banner appears after 2 s. The monitor then turns on the floppy motor and waits. Remaining: a minimal FDC so it reaches the boot prompt, and running it on the Next
+3. ✅ Install Vivado, build a minimal "hello world" core (test picture on VGA) from the KS3 `.xdc`, and verify the whole chain Vivado → `c:/machines/tiki100/core3.bit` → C menu → screen. **Bitstream built on 5 December 2026** (`ks3_hello_top`, VGA + HDMI 720×576@50, WNS +3.6 ns, 250 LUTs). **Runs on the user's KS3 (5 December 2026)** after shortening the Vivado 2026.1 `.bit` header (see `platform/zxnext_ks3/README.md`)
+4. ✅ Video for modern screens. **Decided 5 December 2026:** instead of a line doubler, `rtl/tiki/tiki_video_hd.vhd` draws the picture from graphics RAM (used as a frame buffer) at a standard HDMI timing, on VGA and HDMI, 1:1 horizontally. First 1280 × 720; on the user's monitor the picture came out small, because the monitor shows 720p unscaled in the middle of its 1080p panel. **Changed 5 December 2026** to 1440 × 576, 50 Hz (the Next's own 576-line timing with twice the pixels per line), which monitors scale to the full screen: 1024 × 512 picture (every line twice) with a border on all sides, as the user asked; mid-frame palette effects may be a few lines off. Verified pixel for pixel in simulation (`sim/run_tb_video_hd.ps1`). A 15 kHz output for CRTs can be added later
+5. ✅ Top level: T80 + ROM (loaded via `resource=` in `core.cfg`) + 64K RAM + memory map (PROM table) / system register + video. Milestone: the monitor ROM starts and shows its start-up screen. **Reached in simulation on 5 December 2026** (`rtl/tiki/tiki100_core.vhd`, `sim/run_tb_core.ps1`): the banner appears after 2 s. The monitor then turns on the floppy motor and waits. **On the Next:** `platform/zxnext_ks3/rtl/tiki100_top_ks3.vhd` (ROM loaded from SRAM via `resource=`, HDMI/VGA video) **runs on the user's KS3 (5 December 2026):** the banner appears and, after the floppy timeout, the prompt to insert a floppy. Milestone 5 is reached on real hardware
 6. ⬜ AY-3-8912 (sound + scroll), CTC, keyboard matrix (Next keyboard → Tiki matrix)
 7. ⬜ Floppy: simplified FD1767 reading a disk image loaded into SRAM with `userfile=` (simplest), later possibly directly from SD
 8. ⬜ DART/PIO, optional display modes and configuration

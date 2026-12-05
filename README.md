@@ -4,7 +4,7 @@ An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z
 
 The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
 
-> **Status: early development.** The core does not run on the Next yet. In simulation the machine boots the original monitor ROM and prints its banner. See [Progress](#progress).
+> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. There is no keyboard, sound or floppy yet. See [Progress](#progress).
 
 ![The Tiki-100 monitor booting in simulation](docs/images/first-boot-simulation.png)
 
@@ -28,8 +28,9 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | ✅ | Graphics: RAM, modes, palette, pixel shifter | Simulated. Matches MAME dot for dot in all modes |
 | ✅ | Memory map from PROM U4 | Decoded and implemented as a lookup table |
 | ✅ | Z80 + ROM + RAM + system register → monitor boots | In simulation: the v2.03 W monitor runs its RAM/ROM tests and prints its banner |
-| 🟡 | "Hello world" on the Next KS3 (test picture on VGA and HDMI, 720×576 50 Hz) | Bitstream builds with timing met. Not tested on the board yet |
-| ⬜ | Line doubler 15 → 31 kHz (VGA/HDMI) | |
+| ✅ | "Hello world" on the Next KS3 (test picture on VGA and HDMI, 720×576 50 Hz) | Runs on a real Next KS3 |
+| ✅ | 1440×576 50 Hz output (VGA/HDMI) | Draws from graphics RAM; matches MAME pixel for pixel in simulation. Fills the height on a real monitor. If the picture is small, set the monitor's picture format for this mode to fill/16:9 |
+| ✅ | The Tiki-100 core on the Next | Boots the monitor ROM (loaded from the SD card) and asks for a floppy, on a real KS3. No keyboard yet |
 | ⬜ | Sound (AY), CTC and keyboard | |
 | ⬜ | Floppy (disk images from SD card) | |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
@@ -38,10 +39,10 @@ Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)
 
 ## Using it on the ZX Spectrum Next
 
-*Applies once the first version is ready.*
+*The core boots to the monitor's floppy prompt. Keyboard and floppy are not done yet.*
 
 1. Copy `core3.bit`, `core.cfg` and `core.nxi` (the picture in the cores menu) to `c:/machines/tiki100/` on the Next's SD card. The KS3 looks for the name `core3.bit`.
-2. Put the ROM file `tikirom-2.03w.u10` in the same folder. The ROM is **not** included with the project. You must dump it from your own machine. See [roms/README.md](roms/README.md) for checksums.
+2. Put the ROM file `tikirom-2.03w.u10` in the same folder, **renamed to `TIKI203W.ROM`**. The ROM is **not** included with the project. You must dump it from your own machine. See [roms/README.md](roms/README.md) for checksums.
 3. Hold **C** during a hard reset to open the cores menu, and flash the core to a free slot (8–31).
 4. Start the core from the menu, or with `.CORE TIKI100` in NextBASIC.
 
@@ -65,10 +66,16 @@ Run the video test and the boot simulation (the boot needs your own ROM in `roms
 ./sim/run_tb_core.ps1 -RunMs 2500 -SnapFrames 25
 ```
 
-Build the KS3 test picture core with Vivado (approx. 2 minutes). The result is `platform/zxnext_ks3/vivado/build/ks3_hello_top/core3.bit`:
+Run the HDMI/VGA video test (three set-ups, approx. 15 minutes):
 
 ```powershell
-./platform/zxnext_ks3/vivado/build.ps1
+./sim/run_tb_video_hd.ps1
+```
+
+Build the Tiki-100 core for the Next KS3 with Vivado (approx. 4 minutes). `core3.bit` is also copied to `platform/zxnext_ks3/sdcard/machines/tiki100/`:
+
+```powershell
+./platform/zxnext_ks3/vivado/build.ps1 -Top tiki100_top_ks3
 ```
 
 Details: [platform/zxnext_ks3/README.md](platform/zxnext_ks3/README.md)

@@ -1,6 +1,9 @@
 # ROMs are not distributed
 roms/*
 !roms/README.md
+# ...also not the copies put next to the core for the SD card
+platform/*/sdcard/**/*.ROM
+platform/*/sdcard/**/*.rom
 
 # Simulation
 sim/out/

@@ -3,7 +3,7 @@
 #
 # Builds a KS3 bitstream with Vivado in batch mode.
 #   ./platform/zxnext_ks3/vivado/build.ps1                # ks3_hello_top
-#   ./platform/zxnext_ks3/vivado/build.ps1 -Top <entity>
+#   ./platform/zxnext_ks3/vivado/build.ps1 -Top <entity>    # e.g. tiki100_top_ks3
 # Set $env:VIVADO to vivado.bat if Vivado is not on PATH or in the default folder.
 
 param([string]$Top = "ks3_hello_top")
@@ -32,6 +32,11 @@ try {
 } finally {
     Pop-Location
 }
-$sd = Join-Path $here "..\sdcard\machines\tiki100"
-Copy-Item (Join-Path $out "core3.bit") $sd -Force
-Write-Host "Done: $out\core3.bit (also copied to $sd)"
+# Only the real core goes into the SD card folder; test designs stay in build/.
+if ($Top -eq "tiki100_top_ks3") {
+    $sd = Join-Path $here "..\sdcard\machines\tiki100"
+    Copy-Item (Join-Path $out "core3.bit") $sd -Force
+    Write-Host "Done: $out\core3.bit (also copied to $sd)"
+} else {
+    Write-Host "Done: $out\core3.bit"
+}

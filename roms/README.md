@@ -1,6 +1,6 @@
 # ROM files
 
-This folder is ignored by git. The ROMs must not be distributed with the core. On the Next they are loaded from the SD card with `resource=` in `core.cfg`.
+This folder is ignored by git. The ROMs must not be distributed with the core. On the Next they are loaded from the SD card with `resource=` in `core.cfg`: copy `tikirom-2.03w.u10` to `c:/machines/tiki100/` as **`TIKI203W.ROM`**.
 
 | File | Size | CRC32 | What |
 |---|---|---|---|

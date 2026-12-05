@@ -46,6 +46,7 @@ The official project uses **Vivado 2022.2**. Newer free editions of Vivado (ML S
   - `userfile=SUBDIR,DESCRIPTION,PAGE,FLAGS,OFFSET` lets the user pick a file.
   - `config=PAGE,OFFSET` writes the configuration into SRAM.
 - **Menu picture (firmware 26.11):** the "Select Core" screen also shows `core.nxi` and the `core.cfg` fields `maker=`, `year=`, `copyright=`, `licence=` and `author=` (seen in AmigaNext's `core.cfg`). `core.nxi` = 512-byte palette (nextreg 0x44 format) + 258 × 108 pixels, 8 bits, column by column. Entries 0–15 are fixed and 227 is transparent. Details and our tool: [platform/zxnext_ks3/README.md](../../platform/zxnext_ks3/README.md#menu-picture-and-description).
+- ⚠ **`.bit` header:** a `core3.bit` from Vivado 2026.1, with the long `SW_CRC=…;SW_HDR_SHA256=…` text in header field `a`, flashed without error but did not start (blink, back to the menu, slot still "not flashed"). The working cores (Vivado 2023.2) have only `<design>;UserID=…;Version=…`. Our build now shortens the field, and with that the core starts (confirmed on a KS3, 5 December 2026). The configuration packets (COR0 02163fe5, BSPI 0000026c, SPI x4, 40 MHz, …) are identical to the C64 and QL cores.
 - SRAM pages 0–31 can be used, but not 16, 18 and 21.
 - Flashing: hold **C** during a hard reset, choose a slot with SPACE and flash with ENTER. Start with `.CORE` (8.3 name).
 - SpecNext does not distribute ROM-based cores without permission. We therefore never put the ROM in the bitstream. It is loaded with `resource=` from the user's own SD card.

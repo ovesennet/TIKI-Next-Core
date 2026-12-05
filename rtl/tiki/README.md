@@ -15,7 +15,8 @@ Conventions:
 |---|---|---|
 | `tiki100_core.vhd` | Boots the v2.03 W monitor in simulation and shows the banner | The machine: T80, 64K RAM, 8K ROM, memory decoder, system register, I/O decoding, keyboard columns, AY register file (scroll only), video |
 | `tiki_memdec.vhd` | Table generated from the PROM dump | Memory decoder: bit-exact copy of PROM U4 as a 64 × 4 table |
-| `tiki_video.vhd` | Simulated, self-checking testbench | Graphics RAM, mode and colour registers, palette, pixel shifter and timing |
+| `tiki_video.vhd` | Simulated, self-checking testbench | Graphics RAM, mode and colour registers, palette, pixel shifter and timing. Optional external read port for `tiki_video_hd` |
+| `tiki_video_hd.vhd` | Simulated, self-checking testbench (`sim/run_tb_video_hd.ps1`) | The Tiki picture for HDMI/VGA (1440 × 576 or 1280 × 720, 50 Hz), drawn straight from graphics RAM |
 
 ### `tiki100_core`
 
@@ -25,6 +26,7 @@ Conventions:
 - **Memory:** `tiki_memdec` selects ROM0 (U10), ROM1 (empty socket U9, reads FF), graphics RAM or main RAM from VIRE, ROME and A15–A13. Read data follows the address only, so it is valid whenever the T80 samples it. Writes are level-sensitive while `WR_n` is low.
 - **I/O decoding:** only A4–A2 (and A1–A0 inside a device) are decoded, as on the real board. The monitor writes the system register through port `7F`, which works because A5–A7 are ignored.
 - **Keyboard:** `keys(col*8 + row)` = 1 when pressed, columns 0–11 = Y1–Y12 in MAME. Reading port 00–03 returns the current column (active low) and steps the 4-bit column counter. Writing resets it.
+- **External video (`EXT_VIDEO = true`):** passes the external graphics read port, the palette, the mode register and the scroll register out for `tiki_video_hd`.
 - **Not implemented yet:** DART, PIO, FDC, CTC (reads FF), sound, interrupts, the M1 wait state and the graphics access wait states.
 
 ### `tiki_video`
@@ -44,3 +46,16 @@ Conventions:
 - **Palette:** 16 × 8 bit. Written at the end of every line while bit 7 of the mode register is 1.
 - **Outputs:** `rgb` (RRRGGGBB), `de`, `hsync_n`, `vsync_n` with native timing. That is a 20 MHz dot clock (`ce_pix`), 1280 × 312 in total and 1024 × 256 visible, i.e. 15.625 kHz / 50 Hz.
 - **Generics:** `H_SYNC_START`, `H_SYNC_LEN`, `V_TOTAL`, `V_SYNC_START`, `V_SYNC_LEN`. The sync placement is still an assumption.
+
+### `tiki_video_hd`
+
+The Tiki-100's own video is 15.6 kHz with 1024 dots per line, which HDMI screens do not accept. Instead of converting that signal, this module draws the picture again from graphics RAM at a standard timing. Graphics RAM is the frame buffer.
+
+- **Output (timing generics `H_*`, `V_*`, `X0`):**
+  - Default, used on the KS3 since 5 December 2026: 1440 × 576 at 50 Hz (CEA-861 mode 29, 54 MHz). This is the 576-line timing the Next and its other cores use on HDMI, with twice the pixels per line. The Tiki picture is 1024 × 512 (every line exactly twice), centred: X0 = 208 (208 black pixels left and right), Y0 = 32 (32 black lines above and below). `hsync`/`vsync` are '1' during sync; this mode wants negative sync, so the top level inverts them.
+  - 1280 × 720 at 50 Hz (CEA-861 mode 19, 74.25 MHz, positive sync), X0 = 128. Tried first on the Next: the user's Philips monitor showed 720p pixel for pixel in the middle of its 1920 × 1080 panel instead of scaling it, so the picture filled only about half the screen (the white outline made this clear). Monitors scale 576-line modes to the full screen, as with the Next's own modes and the QL core.
+- **Vertical scaling (generic `PIC_LINES`):** Tiki line = floor((y − Y0) × 256 / `PIC_LINES`), kept as a counter with a remainder, so any number of lines works with no drift. 512 (default) = every line twice. 720 fills a 720p frame with 2 or 3 lines per Tiki line.
+- **Outline (generic `FRAME`, default off):** a white 1-pixel line over the outermost pixels of the picture area, to check its size and position on a real monitor. `tiki100_top_ks3` turns it on for now (`VIDEO_FRAME = true`). A monitor that overscans cuts the outline off at the edges it crops.
+- **Same dots as `tiki_video`:** the same shift register, TEST bit, hold register rates and palette lookup. The testbench compares every pixel of whole output frames with the MAME-based reference model in all modes, with scroll, and checks the border.
+- **Inputs:** the external read port of `tiki_video` (`EXT_PORT = true`, a second copy of graphics RAM readable on the pixel clock), plus `pal_out`, `mode_out` and the scroll register. These come from the 20 MHz Tiki clock domain and are taken over through two registers.
+- **Limit:** the output frame is not locked to the Tiki frame. Programs that change the palette or mode in the middle of a frame (some demos) may show the change a few lines off or tear. Everything that draws into graphics RAM looks the same as on the real machine.

@@ -15,10 +15,12 @@ Platform notes: [../../docs/research/zxnext-ks3.md](../../docs/research/zxnext-k
 | File | What |
 |---|---|
 | `rtl/ks3_vga_ddr.vhd` | VGA output. Each of the 4 pins per colour carries bits 3–0 on the rising edge and bits 7–4 on the falling edge (ODDR). `vgaclk_o` clocks the high bits into the ADV7125, `vgaclkn_o` the low bits into a 74ALVC574. The colour ODDRs run on a copy of the pixel clock delayed approx. 3 ns, for hold time at the DAC. Copied from how `zxnext_top_issue5.vhd` does it |
-| `rtl/ks3_hdmi_out.vhd` | HDMI output: three `tmds_encoder`s (from `rtl/common/`), a 10-bit shift register per channel on 5 × the pixel clock, ODDR (2 bits per clock, LSB first) and `OBUFDS` (TMDS_33). Pairs: 3 = clock, 2 = red, 1 = green, 0 = blue, as in the Next top level. Sends plain DVI (no data islands, so no HDMI audio yet) |
+| `rtl/ks3_hdmi_out.vhd` | HDMI output: three `tmds_encoder`s (from `rtl/common/`), then either a 10-bit shift register on 5 × the pixel clock with an ODDR (`SERIALIZER => "ODDR"`, fine at 27 MHz), or the FPGA's own 10:1 serializers, two `OSERDESE2` in cascade (`"OSERDES"`, used by the Tiki core at 270 MHz, and needed for 720p at 371 MHz); then `OBUFDS` (TMDS_33). Pairs: 3 = clock, 2 = red, 1 = green, 0 = blue, as in the Next top level. Sends plain DVI (no data islands, so no HDMI audio yet) |
+| `rtl/tiki100_top_ks3.vhd` | **The Tiki-100 core**, see below |
+| `constraints/tiki100_top_ks3.xdc` | Extra constraints for the Tiki top: SRAM and reset button pins, and the PLL and MMCM clocks declared unrelated |
 | `rtl/ks3_hello_top.vhd` | "Hello world" test picture on VGA and HDMI, see below |
 | `constraints/tiki100_ks3.xdc` | Only the ports our top levels use, lines copied unchanged from the reference, plus the bitstream settings (SPI x4, 40 MHz config rate). Unused pins float (`UNUSEDPIN PULLNONE`). The clock is constrained to the real 20 ns |
-| `vivado/build.tcl` | Synthesis, place, route, timing check (fails on negative slack) and `core3.bit` |
+| `vivado/build.tcl` | Synthesis, place, route, timing check (fails on negative slack) and `core3.bit`. Shortens the first `.bit` header field afterwards, see below |
 | `vivado/build.ps1` | Finds Vivado (`$env:VIVADO`, PATH, or `C:\AMDDesignTools\*`) and runs `build.tcl` |
 
 ## Building
@@ -30,6 +32,23 @@ Platform notes: [../../docs/research/zxnext-ks3.md](../../docs/research/zxnext-k
 Takes approx. 2 minutes. Output in `platform/zxnext_ks3/vivado/build/ks3_hello_top/`: `core3.bit`, `build.log`, `timing_summary.rpt`, `utilization.rpt`, `drc.rpt`.
 
 Tested with Vivado 2026.1 and the free Basic Tier licence.
+
+**`.bit` header fix (Vivado 2026.1):** Vivado 2026.1 adds `;SW_CRC=…;SW_HDR_SHA256=…` (about 100 bytes) to the first header field of the `.bit` file. The first test on a real Next (5 December 2026) failed with exactly that file: flashing gave no error, starting the core made the screen blink and returned to the cores menu, and the slot still read as not flashed. Apart from that header field, our file was identical in layout to the working C64 and QL `core3.bit` files (built with Vivado 2023.2): same configuration commands, same data length. `build.tcl` therefore cuts the field back to `<design>;UserID=…;Version=…`, which makes the file the same size as the C64 core's. The configuration data is not touched. **Confirmed on 5 December 2026:** with the shortened header the same design flashes and starts on the Next.
+
+## `tiki100_top_ks3`: the Tiki-100
+
+```powershell
+./platform/zxnext_ks3/vivado/build.ps1 -Top tiki100_top_ks3
+```
+
+- **Clocks:** a PLL makes 20 MHz for the Tiki core (dot clock, the Z80 at 4 MHz through a clock enable), exactly as in the boot simulation. An MMCM (VCO 1081.25 MHz) makes 54.0625 MHz for 1440 × 576 (0.12 % above the standard 54 MHz, within what HDMI allows), the same delayed approx. 3 ns for the VGA colour pins, and 270.3125 MHz for the HDMI serializers. The two groups are declared unrelated in `tiki100_top_ks3.xdc`.
+- **ROM from the SD card:** `core.cfg` has `resource=TIKI203W.ROM,0`, so the firmware loads the ROM into SRAM page 0 (byte address 0). While the Tiki is held in reset, a loader reads the 8 KB from SRAM (one byte per 200 ns, low/high byte from address bit 0) into the core's ROM, then releases reset. The ROM is never part of the bitstream. Copy your own `roms/tikirom-2.03w.u10` to the SD folder as `TIKI203W.ROM` (an 8.3 name like the other cores use). Copies in `sdcard/` are ignored by git.
+- **Video:** `tiki_video_hd` (from `rtl/tiki/`) draws the picture from graphics RAM at 1440 × 576, 50 Hz (CEA-861 mode 29, negative sync), the same on VGA and HDMI. The Tiki picture is 1024 × 512 in the middle, with 208 black pixels on each side and 32 black lines above and below.
+- **Reset button:** restarts the Tiki. The ROM stays loaded.
+- **Not yet connected:** keyboard, sound, floppy, serial/parallel ports, a way back to the Next menu (switch off and on).
+- **Build (5 December 2026):** timing met (WNS +3.8 ns, WHS +0.09 ns), 1,856 LUTs, 1,163 flip-flops, 34 of 50 block RAMs (64 KB main RAM, 2 × 32 KB graphics RAM, 8 KB ROM). **Runs on a real KS3 (5 December 2026):** the ROM loads from the SD card, the banner appears, and after a while the monitor asks for a floppy. The picture was clean and readable on HDMI, but filled only about half the screen (1024 × 512 inside 1280 × 720). The next build stretches it to the full height (1024 × 720, `PIC_LINES = 720`); on the board it looked good and stayed readable. The build after that drew a white 1-pixel outline round the picture area (`VIDEO_FRAME = true`). All four edges showed, and the outline made the real problem clear: the monitor (a Philips 1920 × 1080) showed 720p pixel for pixel in the middle of the panel, not scaled up, so 1024 × 720 covered only about half of it. The QL core on the same monitor fills the screen. So the output was changed to 1440 × 576, the Next's own 576-line timing with twice the pixels per line, which monitors scale to the whole screen. On the board (5 December 2026) the monitor showed 1440 × 576 pixel for pixel too (a box about 1024 × 512 of its 1920 × 1080 pixels, wider but even smaller). The `ks3_hello_top` test picture (720 × 576, also plain DVI) and the QL core did fill the screen. **Solved the same day:** the monitor keeps a scaling setting per detected mode. It reported the Tiki core as "SD576" with that mode set to *unscaled*; switching it to 16:9 or *Auto fill* made the picture fill the screen correctly. The QL core outputs 1024 × 768, which the monitor had on *Auto fill* (set to unscaled, it became small in the same way). So 1440 × 576 stays: with scaling on, it gives the full height with a little room above and below and borders on the sides. The outline is off again (`VIDEO_FRAME = false`).
+
+Expected on the screen: black for approx. 2 seconds (RAM test, ROM checksum and the GRAFIKK lamp blinks, which the Next has no lamp for), then "=== TIKI 100 ===" and "Monitor - ver 2.03 W" at the top left of the picture, as in the boot simulation. With no floppy controller yet, nothing more happens.
 
 ## `ks3_hello_top`: test picture
 
@@ -45,15 +64,15 @@ Proves the clock, MMCM, DDR VGA output, HDMI output, pins and build flow before 
   - a 1-pixel white frame around the whole visible area (all four edges should be visible)
 - SRAM, flash and SD chip selects are held inactive. Audio is silent.
 
-Build result (5 December 2026, with HDMI): timing met (WNS +3.6 ns, WHS +0.15 ns), 250 LUTs, 131 flip-flops. **Not yet tested on a real Next.**
+Build result (5 December 2026, with HDMI): timing met (WNS +3.6 ns, WHS +0.15 ns), 250 LUTs, 131 flip-flops. **Runs on a real KS3** (5 December 2026), started from slot 10. On HDMI (Philips monitor) all bars, ramps, the even grey checkerboard and the moving box are correct. The white 1-pixel frame was not visible: the monitor crops the edges of 576p (overscan). VGA not checked yet.
 
 ## Trying it on the Next
 
-1. Build. `build.ps1` also copies `core3.bit` into `sdcard/machines/tiki100/`.
-2. Copy the folder `sdcard/machines/tiki100/` (`core3.bit`, `core.cfg`, `core.nxi`) to `c:/machines/tiki100/` on the SD card. The KS3 (Issue 5) looks for `core3.bit`. `core.bit` is the name used by the original Issue 2 board.
+1. Build. For `tiki100_top_ks3`, `build.ps1` also copies `core3.bit` into `sdcard/machines/tiki100/` (test designs such as `ks3_hello_top` stay in `vivado/build/`).
+2. Copy the folder `sdcard/machines/tiki100/` (`core3.bit`, `core.cfg`, `core.nxi` and your `TIKI203W.ROM`) to `c:/machines/tiki100/` on the SD card. The KS3 (Issue 5) looks for `core3.bit`. `core.bit` is the name used by the original Issue 2 board.
 3. Hold **C** during a hard reset (or power-on) to open the cores menu.
 4. Select a free slot (8–31) and flash the core, then start it. When updating, pick the same slot and choose update (the Next runs the copy in flash, not the file).
-5. A VGA monitor or an HDMI TV/monitor should show the test picture (both outputs are active at the same time). The core has no way back to the Next yet: switch the Next off and on to return.
+5. A VGA monitor or an HDMI TV/monitor should show the picture (both outputs are active at the same time). The Tiki core sends 1440 × 576 at 50 Hz, which monitors report as a 576-line ("SD576") mode. If the picture is small in the middle of the screen, the monitor shows that mode unscaled: set its picture format / aspect for this input to 16:9, *Fill* or *Auto fill*. Many monitors remember the setting per mode. The core has no way back to the Next yet: switch the Next off and on to return.
 
 ## Menu picture and description
 
@@ -67,7 +86,7 @@ licence=GPL v3
 author=Tiki-100 FPGA core
 ```
 
-`core.nxi` is 28,376 bytes: a 512-byte palette (256 entries of 2 bytes in nextreg 0x44 format: `RRRGGGBB`, then the lowest blue bit), then 258 × 108 pixels at 8 bits, **column by column**, each column from the top. Entries 0–15 are the menu's own colours and entry 227 is transparent, so pictures use only the other 239 entries. Format from the AmigaNext project (GPL v3), confirmed by decoding its `core.nxi` with our own tool.
+`core.nxi` is 28,376 bytes: a 512-byte palette (256 entries of 2 bytes in nextreg 0x44 format: `RRRGGGBB`, then the lowest blue bit), then 258 × 108 pixels at 8 bits, **column by column**, each column from the top. Entries 0–15 are the menu's own colours and entry 227 is transparent, so pictures use only the other 239 entries. ⚠ The file must still **contain** those entries with the standard values (as in every official `core.nxi`: entries 0–15 = `0000 0100 2a01 ff01 9201 2501 7b01 e401 5900 0301 fd00 f000 fc01 b700 5500 1700`, entry 227 = `e301`). Our first picture had zeros there and did not show in the menu (only the blue background). `mknxi.py` now writes them, and with that the picture shows (confirmed on the KS3, 5 December 2026). Format from the AmigaNext project (GPL v3), confirmed by decoding its `core.nxi` with our own tool.
 
 The picture follows the style of the official QL and Next pictures on the KS3 SD card: the machine on the menu's own backdrop (fixed entry 5 above row 81, entry 1 "table" below), standing slightly into the table, with a soft shadow. `mknxi.py` keeps those two backdrop colours on the fixed entries and dithers the rest (Floyd-Steinberg) onto at most 239 RGB333 colours. `make_core_picture.py` draws at 4× and box-filters down, so the edges of the machine blend into the backdrop without jaggies.
 

@@ -23,10 +23,13 @@ def write_png(path, w, rows):
     open(path, "wb").write(png)
 
 if __name__ == "__main__":
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    argv = sys.argv[1:]
     ys = 2
-    if "--yscale" in sys.argv:
-        ys = int(sys.argv[sys.argv.index("--yscale") + 1]); args = args[:2]
+    if "--yscale" in argv:
+        i = argv.index("--yscale")
+        ys = int(argv[i + 1])
+        del argv[i:i + 2]
+    args = [a for a in argv if not a.startswith("--")]
     src = args[0]
     dst = args[1] if len(args) > 1 else src.rsplit(".", 1)[0] + ".png"
     w, h, rows = read_p3(src)

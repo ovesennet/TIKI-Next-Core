@@ -38,6 +38,15 @@ FREE = [i for i in range(FIRST_FREE, 256) if i != TRANSPARENT]  # 239 entries
 # the menu screen exactly.
 FIXED = {5: (1, 1, 3), 1: (0, 0, 2)}  # entry: RGB333
 
+# Palette entries 0-15 and 227 exactly as in every official core.nxi on the
+# KS3 SD card (QL, QL1024, Next): the menu's own colours, and 227 = E3 (the
+# Next's standard transparent colour). Pictures that left these at zero did
+# not show in the menu.
+MENU_PALETTE = bytes.fromhex(
+    "0000 0100 2a01 ff01 9201 2501 7b01 e401"
+    " 5900 0301 fd00 f000 fc01 b700 5500 1700".replace(" ", ""))
+TRANSPARENT_ENTRY = bytes.fromhex("e301")
+
 
 def rgb333_to_888(c):
     return tuple(v * 255 // 7 for v in c)
@@ -94,8 +103,10 @@ def encode(src, dst, fit):
     used = len(colours)
 
     palette = bytearray(512)
+    palette[0:32] = MENU_PALETTE
+    palette[2 * TRANSPARENT: 2 * TRANSPARENT + 2] = TRANSPARENT_ENTRY
     for e, c in FIXED.items():
-        palette[2 * e: 2 * e + 2] = rgb333_to_bytes(*c)
+        assert palette[2 * e: 2 * e + 2] == rgb333_to_bytes(*c)
     for i in range(used):
         r, g, b = pal[3 * i: 3 * i + 3]
         e = FREE[i]

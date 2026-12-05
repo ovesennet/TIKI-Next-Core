@@ -26,6 +26,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity tiki100_core is
+  generic (
+    -- Add the external graphics read port (for tiki_video_hd)
+    EXT_VIDEO : boolean := false
+  );
   port (
     clk        : in  std_logic;
     reset      : in  std_logic;                       -- active high
@@ -47,6 +51,15 @@ entity tiki100_core is
     de         : out std_logic;
     hsync_n    : out std_logic;
     vsync_n    : out std_logic;
+
+    -- External graphics read port and register state (EXT_VIDEO = true),
+    -- for drawing the picture at another timing (tiki_video_hd)
+    ext_clk    : in  std_logic := '0';
+    ext_addr   : in  std_logic_vector(13 downto 0) := (others => '0');
+    ext_q      : out std_logic_vector(15 downto 0);
+    pal_out    : out std_logic_vector(127 downto 0);
+    mode_out   : out std_logic_vector(7 downto 0);
+    scroll_out : out std_logic_vector(7 downto 0);
 
     -- Lamps on the keyboard (1 = lit)
     led_grafikk : out std_logic;
@@ -186,6 +199,9 @@ begin
   ---------------------------------------------------------------------------
 
   video : entity work.tiki_video
+    generic map (
+      EXT_PORT => EXT_VIDEO
+    )
     port map (
       clk      => clk,
       ce_pix   => ce_pix,
@@ -201,8 +217,15 @@ begin
       rgb      => rgb,
       de       => de,
       hsync_n  => hsync_n,
-      vsync_n  => vsync_n
+      vsync_n  => vsync_n,
+      ext_clk  => ext_clk,
+      ext_addr => ext_addr,
+      ext_q    => ext_q,
+      pal_out  => pal_out,
+      mode_out => mode_out
     );
+
+  scroll_out <= ay_regs(14);
 
   ---------------------------------------------------------------------------
   -- I/O writes: system register, AY, keyboard counter reset

@@ -28,17 +28,31 @@ set sources [list \
   [file join $plat rtl ks3_vga_ddr.vhd] \
   [file join $plat rtl ks3_hdmi_out.vhd] \
 ]
+# T80 is VHDL-93 and is read as such.
+set sources93 [list]
+set xdcs [list [file join $plat constraints tiki100_ks3.xdc]]
 switch -- $top {
   ks3_hello_top {
     lappend sources [file join $plat rtl ks3_hello_top.vhd]
+  }
+  tiki100_top_ks3 {
+    foreach f {T80_Pack T80_ALU T80_MCode T80_Reg T80 T80se} {
+      lappend sources93 [file join $root rtl third_party t80 $f.vhd]
+    }
+    foreach f {tiki_memdec tiki_video tiki_video_hd tiki100_core} {
+      lappend sources [file join $root rtl tiki $f.vhd]
+    }
+    lappend sources [file join $plat rtl tiki100_top_ks3.vhd]
+    lappend xdcs [file join $plat constraints tiki100_top_ks3.xdc]
   }
   default {
     error "Unknown top level: $top"
   }
 }
 
+foreach f $sources93 { read_vhdl $f }
 foreach f $sources { read_vhdl -vhdl2008 $f }
-read_xdc [file join $plat constraints tiki100_ks3.xdc]
+foreach f $xdcs { read_xdc $f }
 
 synth_design -top $top -part $part
 opt_design
@@ -57,5 +71,39 @@ if {$wns < 0 || $whs < 0} {
   error "Timing not met (WNS $wns, WHS $whs). See [file join $out timing_summary.rpt]"
 }
 
+# Vivado 2026.1 adds ";SW_CRC=...;SW_HDR_SHA256=..." (about 100 bytes) to
+# the first header field of the .bit file. Cores built with older Vivado
+# versions (the working C64 and QL core3.bit files) do not have it, and with
+# it the Next fails to start the core: it flashes without an error, the
+# start falls back to the menu, and the slot still reads as not flashed.
+# Cut the field back to "<design>;UserID=...;Version=..." like older files.
+# The configuration data itself is not touched.
+proc shorten_bit_header {path} {
+  set f [open $path rb]
+  set data [read $f]
+  close $f
+  # 13 fixed bytes, then field 'a': 'a', 2-byte big-endian length, text + NUL
+  if {[string index $data 13] ne "a"} {
+    error "$path: unexpected .bit header"
+  }
+  binary scan [string range $data 14 15] Su len
+  set text [string range $data 16 [expr {16 + $len - 2}]]
+  set short [lindex [split $text ";"] 0]
+  foreach part [lrange [split $text ";"] 1 end] {
+    if {[string match "UserID=*" $part] || [string match "Version=*" $part]} {
+      append short ";$part"
+    }
+  }
+  if {$short eq $text} { return }
+  set head [string range $data 0 13]
+  set rest [string range $data [expr {16 + $len}] end]
+  set new "$head[binary format S [expr {[string length $short] + 1}]]$short\x00$rest"
+  set f [open $path wb]
+  puts -nonewline $f $new
+  close $f
+  puts "Header field a: $short"
+}
+
 write_bitstream -force [file join $out core3.bit]
+shorten_bit_header [file join $out core3.bit]
 puts "Bitstream: [file join $out core3.bit]"

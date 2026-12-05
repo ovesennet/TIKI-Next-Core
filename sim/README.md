@@ -41,6 +41,16 @@ What the monitor does at power-on (v2.03 W):
 
 The next step is a minimal FDC so the monitor can report "no disk" and show the boot prompt.
 
+## `tb_tiki_video_hd` – the picture for HDMI/VGA
+
+```powershell
+./sim/run_tb_video_hd.ps1
+```
+
+Self-checking. `tiki_video` (20 MHz, with the external read port) holds graphics RAM and the registers, and `tiki_video_hd` draws from it on its own pixel clock. Generic `FMT` picks 1440 × 576 (54 MHz, the KS3 setting) or 1280 × 720 (74.25 MHz). Same palette and RAM contents as `tb_tiki_video`. Whole output frames are captured in modes 11, 01, 10, 11 with scroll = 37, and 00, and every pixel is compared with the MAME-based reference model (Tiki line = floor((y − Y0) × 256 / `PIC_LINES`), centred, black border). The script runs three set-ups, approx. 4–6 minutes each: 1440 × 576 with `PIC_LINES` = 512, the same with `FRAME = true` (the outermost picture pixels must be white), and 1280 × 720 with `PIC_LINES` = 720. It writes `sim/out/tiki<fmt>_<lines>[_frame]_16c.png`.
+
+**Result (5 December 2026):** 0 errors in all five frames in all three set-ups (1440 × 576 / 512 lines, the same with the outline, 1280 × 720 / 720 lines); earlier also 1280 × 720 / 512 lines. **The testbench itself has been tested:** removing the TEST bit gives 49,152 errors in 2-colour mode and 32,768 in 4-colour mode (twice the `tb_tiki_video` numbers, since every line is shown twice).
+
 ## `tb_tmds_encoder` – HDMI encoder
 
 ```powershell

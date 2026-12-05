@@ -27,8 +27,13 @@
 --   1. Placement of HSYNC and VSYNC within the blanking period.
 --
 -- Everything runs on a single system clock (clk) with clock enable
--- ce_pix = 20 MHz. The output has 15 kHz PAL timing; VGA/HDMI on the Next
--- needs a line doubler after this module (separate module, later).
+-- ce_pix = 20 MHz. The output has 15 kHz PAL timing.
+--
+-- External read port (generic EXT_PORT = true): a second copy of the
+-- graphics RAM, written together with the first, that another module can
+-- read on its own clock (ext_clk). Together with pal_out, mode_out and
+-- scroll this lets tiki_video_hd draw the same picture at 1280 x 720 for
+-- VGA/HDMI. The copy costs 8 more block RAMs (36 Kbit each).
 -- ============================================================================
 
 library ieee;
@@ -41,7 +46,8 @@ entity tiki_video is
     H_SYNC_LEN   : natural := 6;    -- 6 words = 96 dots = 4.8 us (fig. 4.3)
     V_TOTAL      : natural := 312;  -- 256 active + approx. 3.6 ms VBLANK (56 lines)
     V_SYNC_START : natural := 272;  -- ASSUMPTION
-    V_SYNC_LEN   : natural := 3     -- ASSUMPTION
+    V_SYNC_LEN   : natural := 3;    -- ASSUMPTION
+    EXT_PORT     : boolean := false -- add the external read port
   );
   port (
     clk      : in  std_logic;
@@ -67,7 +73,17 @@ entity tiki_video is
     rgb      : out std_logic_vector(7 downto 0);  -- RRRGGGBB
     de       : out std_logic;                     -- 1 = visible dot
     hsync_n  : out std_logic;
-    vsync_n  : out std_logic
+    vsync_n  : out std_logic;
+
+    -- External read port (EXT_PORT = true). ext_q is the 16-bit word at
+    -- ext_addr (line & word, scroll NOT added), one ext_clk after the address.
+    ext_clk  : in  std_logic := '0';
+    ext_addr : in  std_logic_vector(13 downto 0) := (others => '0');
+    ext_q    : out std_logic_vector(15 downto 0);
+
+    -- Register state for an external renderer (clk domain)
+    pal_out  : out std_logic_vector(127 downto 0);  -- entry n = bits 8n+7..8n
+    mode_out : out std_logic_vector(7 downto 0)
   );
 end entity;
 
@@ -171,6 +187,55 @@ begin
       cpu_a0_d <= cpu_addr(0);
     end if;
   end process;
+
+  -- Second copy for the external read port: written like the first one,
+  -- read on ext_clk (simple dual-port block RAM).
+  gen_ext : if EXT_PORT generate
+    signal ram2_lo : ram_t := (others => (others => '0'));
+    signal ram2_hi : ram_t := (others => (others => '0'));
+  begin
+    -- one process per RAM and port, so synthesis infers block RAM
+    ram2_lo_wr : process (clk)
+    begin
+      if rising_edge(clk) then
+        if cpu_we = '1' and cpu_addr(0) = '0' then
+          ram2_lo(to_integer(cpu_ram_addr)) <= cpu_din;
+        end if;
+      end if;
+    end process;
+
+    ram2_hi_wr : process (clk)
+    begin
+      if rising_edge(clk) then
+        if cpu_we = '1' and cpu_addr(0) = '1' then
+          ram2_hi(to_integer(cpu_ram_addr)) <= cpu_din;
+        end if;
+      end if;
+    end process;
+
+    ram2_lo_rd : process (ext_clk)
+    begin
+      if rising_edge(ext_clk) then
+        ext_q(7 downto 0) <= ram2_lo(to_integer(unsigned(ext_addr)));
+      end if;
+    end process;
+
+    ram2_hi_rd : process (ext_clk)
+    begin
+      if rising_edge(ext_clk) then
+        ext_q(15 downto 8) <= ram2_hi(to_integer(unsigned(ext_addr)));
+      end if;
+    end process;
+  end generate;
+
+  gen_no_ext : if not EXT_PORT generate
+    ext_q <= (others => '0');
+  end generate;
+
+  gen_pal_out : for i in 0 to 15 generate
+    pal_out(8 * i + 7 downto 8 * i) <= palette(i);
+  end generate;
+  mode_out <= mode_reg;
 
   cpu_dout <= cpu_q_lo when cpu_a0_d = '0' else cpu_q_hi;  -- A0=0 -> low byte (confirmed by MAME)
 
