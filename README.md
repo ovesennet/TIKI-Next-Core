@@ -28,7 +28,7 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | ✅ | Graphics: RAM, modes, palette, pixel shifter | Simulated. Matches MAME dot for dot in all modes |
 | ✅ | Memory map from PROM U4 | Decoded and implemented as a lookup table |
 | ✅ | Z80 + ROM + RAM + system register → monitor boots | In simulation: the v2.03 W monitor runs its RAM/ROM tests and prints its banner |
-| ⬜ | "Hello world" on the Next KS3 (test picture on VGA) | Waiting for Vivado |
+| 🟡 | "Hello world" on the Next KS3 (test picture on VGA and HDMI, 720×576 50 Hz) | Bitstream builds with timing met. Not tested on the board yet |
 | ⬜ | Line doubler 15 → 31 kHz (VGA/HDMI) | |
 | ⬜ | Sound (AY), CTC and keyboard | |
 | ⬜ | Floppy (disk images from SD card) | |
@@ -40,12 +40,12 @@ Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)
 
 *Applies once the first version is ready.*
 
-1. Copy `core.bit` and `core.cfg` to `c:/machines/tiki100/` on the Next's SD card.
+1. Copy `core3.bit`, `core.cfg` and `core.nxi` (the picture in the cores menu) to `c:/machines/tiki100/` on the Next's SD card. The KS3 looks for the name `core3.bit`.
 2. Put the ROM file `tikirom-2.03w.u10` in the same folder. The ROM is **not** included with the project. You must dump it from your own machine. See [roms/README.md](roms/README.md) for checksums.
 3. Hold **C** during a hard reset to open the cores menu, and flash the core to a free slot (8–31).
 4. Start the core from the menu, or with `.CORE TIKI100` in NextBASIC.
 
-Requires Next firmware 1.26 or later.
+Requires Next firmware 1.26 or later. The picture and description in the cores menu need firmware 26.11 or later.
 
 ## Building from source
 
@@ -65,7 +65,13 @@ Run the video test and the boot simulation (the boot needs your own ROM in `roms
 ./sim/run_tb_core.ps1 -RunMs 2500 -SnapFrames 25
 ```
 
-The Vivado build is not set up yet. It will live in `platform/zxnext_ks3/vivado/`.
+Build the KS3 test picture core with Vivado (approx. 2 minutes). The result is `platform/zxnext_ks3/vivado/build/ks3_hello_top/core3.bit`:
+
+```powershell
+./platform/zxnext_ks3/vivado/build.ps1
+```
+
+Details: [platform/zxnext_ks3/README.md](platform/zxnext_ks3/README.md)
 
 ## Repository layout
 
@@ -78,6 +84,7 @@ The Vivado build is not set up yet. It will live in `platform/zxnext_ks3/vivado/
 | [`sim/`](sim/) | Testbenches and run scripts |
 | [`tools/`](tools/) | Helper scripts (PROM decoder, image conversion) |
 | [`docs/`](docs/) | Plan, research and hardware documentation |
+| [`img/`](img/) | Photos of a real Tiki-100 (source for the cores-menu picture) |
 | [`roms/`](roms/) | Put your own ROM dumps here. Ignored by git |
 
 ## Documentation

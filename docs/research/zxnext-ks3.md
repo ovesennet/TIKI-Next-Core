@@ -10,7 +10,7 @@ Read on 4 December 2026 from the official source code: gitlab.com/SpectrumNext/Z
 | KS2 | Issue 4 | Artix-7 XC7A15T-1 | `synth-zxnext/zxnext-issue4/` |
 | **KS3** | **Issue 5** | **Artix-7 XC7A35T-2 CSG324** | `synth-zxnext/zxnext-issue5/` |
 
-The official project uses **Vivado 2022.2**. Newer free editions of Vivado (ML Standard) also support the XC7A35T.
+The official project uses **Vivado 2022.2**. Newer free editions of Vivado (ML Standard) also support the XC7A35T. Our build is tested with **Vivado 2026.1** and its free Basic Tier licence (a licence file is required from 2026.1).
 
 ## Useful files in the Next repository
 
@@ -21,6 +21,9 @@ The official project uses **Vivado 2022.2**. Newer free editions of Vivado (ML S
 | `src/cpu/t80n*.vhd` | T80 with Z80N extensions. **The Tiki needs a plain T80**, see `rtl/third_party/README.md` |
 | `src/audio/ym2149.vhd` | AY/YM sound chip |
 | `src/video/` | Next video, HDMI encoder etc. |
+| `src/video/hdmi/xilinx/hdmi_out_xilinx_a7.vhd` | HDMI serializer: mod-5 counter, 2 bits per 135 MHz clock through ODDR, `OBUFDS`. Pairs 3 = clock, 2 = red, 1 = green, 0 = blue. BSD-2 (Davor Jadrijevic). We use the same scheme in our own `ks3_hdmi_out.vhd` |
+| `src/video/hdmi/encoder.vhd` | ⚠ TMDS encoder by Alexey Spirkov, **non-commercial licence, not GPL compatible**. Not used: we wrote `rtl/common/tmds_encoder.vhd` from the DVI spec |
+| `src/video/hdmi/hdmi.vhd` | HDMI with audio data islands. HDMI uses 720×576p50 (27 MHz) or 720×480p60 |
 
 ## The KS3 top level (`zxnext_top_issue5`)
 
@@ -35,12 +38,14 @@ The official project uses **Vivado 2022.2**. Newer free editions of Vivado (ML S
 ## Extra cores (specnext.com/multicore)
 
 - Requires firmware v1.26 or later. Cores live in flash slots 8–31. Slots 0–7 are reserved.
-- SD card: `c:/machines/<name>/core.bit` and an optional `core.cfg`.
+- SD card: `c:/machines/<name>/` with the bitstream, an optional `core.cfg` and an optional `core.nxi` picture.
+- ⚠ **File name:** the multicore page says `core.bit`, but that is for the original Issue 2 (Spartan-6) board. **The KS3 (Issue 5) loads `core3.bit`** (confirmed by the SemaTor KS3 releases and AmigaNext, December 2026). Cores that support several boards ship both files in the same folder; the C64 core on the user's KS3 has both `core.bit` and `core3.bit`. We only ship `core3.bit`: our bitstream is for the XC7A35T and cannot run on the Spartan-6 Issue 2 board.
 - `core.cfg`:
   - `name=…` sets the name in the menu.
   - `resource=FILE,PAGE` loads a file into SRAM at a 16K page.
   - `userfile=SUBDIR,DESCRIPTION,PAGE,FLAGS,OFFSET` lets the user pick a file.
   - `config=PAGE,OFFSET` writes the configuration into SRAM.
+- **Menu picture (firmware 26.11):** the "Select Core" screen also shows `core.nxi` and the `core.cfg` fields `maker=`, `year=`, `copyright=`, `licence=` and `author=` (seen in AmigaNext's `core.cfg`). `core.nxi` = 512-byte palette (nextreg 0x44 format) + 258 × 108 pixels, 8 bits, column by column. Entries 0–15 are fixed and 227 is transparent. Details and our tool: [platform/zxnext_ks3/README.md](../../platform/zxnext_ks3/README.md#menu-picture-and-description).
 - SRAM pages 0–31 can be used, but not 16, 18 and 21.
 - Flashing: hold **C** during a hard reset, choose a slot with SPACE and flash with ENTER. Start with `.CORE` (8.3 name).
 - SpecNext does not distribute ROM-based cores without permission. We therefore never put the ROM in the bitstream. It is loaded with `resource=` from the user's own SD card.
@@ -48,5 +53,5 @@ The official project uses **Vivado 2022.2**. Newer free editions of Vivado (ML S
 ## Consequences for this project
 
 1. **Licence:** ✅ Decided 4 December 2026: the project is GPL-3.0-or-later. Code from the Next repository (top level, HDMI, `.xdc`) can therefore be used directly, keeping its copyright notice.
-2. **First "hello world":** start from `zxnext_top_issue5.vhd` and remove everything except the clock, VGA (the DDR output) and a test picture. Use the `.xdc` as is, possibly with unused ports removed.
+2. **First "hello world":** start from `zxnext_top_issue5.vhd` and remove everything except the clock, VGA (the DDR output) and a test picture. Use the `.xdc` as is, possibly with unused ports removed. ✅ Done 5 December 2026 as `platform/zxnext_ks3/rtl/ks3_hello_top.vhd` with a shared `ks3_vga_ddr.vhd` and a reduced `tiki100_ks3.xdc`. Not tested on the board yet.
 3. **Clocks:** the Tiki needs a 20 MHz dot clock and the 8 MHz domain (Z80 at 4 MHz). Simplest is one MMCM, e.g. a 40 MHz system clock with clock enables for 20 / 4 / 2 MHz. VGA/HDMI after line doubling also need an output pixel clock.

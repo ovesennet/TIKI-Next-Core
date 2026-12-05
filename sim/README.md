@@ -41,6 +41,16 @@ What the monitor does at power-on (v2.03 W):
 
 The next step is a minimal FDC so the monitor can report "no disk" and show the boot prompt.
 
+## `tb_tmds_encoder` – HDMI encoder
+
+```powershell
+./sim/run_tb_tmds.ps1
+```
+
+Self-checking, takes approx. 1 second. Sends all 256 values and then 200,000 pseudo-random values in 720-pixel lines with blanking between, and checks every symbol: it decodes back to the input (as a DVI receiver does), bit 8 is the XOR/XNOR choice the specification makes, it is never a control symbol, the running disparity stays within ±10 (it reaches 8), and blanking gives the right control symbol.
+
+**The testbench itself has been tested:** dropping the negative-disparity case from the DC balance makes the counter overflow, and the wrong XOR/XNOR choice for four ones gives 27,231 errors.
+
 ## `tb_tiki_video` – graphics subsystem
 
 ```powershell

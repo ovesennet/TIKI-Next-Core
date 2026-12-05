@@ -18,7 +18,7 @@ The project may also become a YouTube series ("Norwegian 80s computer reborn in 
 - **Tools:** AMD **Vivado**. The free edition supports the XC7A35T. The official Next core uses Vivado 2022.2 for Issue 4/5. ISE 14.7 is only for the old Issue 2 board.
 - **Resources:** approx. 33,000 logic cells and approx. 1.8 Mbit block RAM. All Tiki memory (64K RAM + 32K graphics + 8K ROM ≈ 0.85 Mbit) fits on-chip.
 - **Extra cores:**
-  - Placed in `c:/machines/<name>/` on the SD card, with the file `core.bit` (exactly this name).
+  - Placed in `c:/machines/<name>/` on the SD card, with the file `core3.bit` on the KS3 (Issue 5). `core.bit` is the name for the original Issue 2 board, which is what the multicore page describes.
   - `core.cfg` is an optional text file:
     - `name=` sets the name in the menu.
     - `resource=FILE,PAGE` loads a file (e.g. a ROM) into SRAM.
@@ -27,7 +27,7 @@ The project may also become a YouTube series ("Norwegian 80s computer reborn in 
   - SRAM pages 0–31 can be used, but **not pages 16, 18 and 21** (used by the firmware).
   - Cores are flashed to slots 8–31. Slots 0–7 are reserved for anti-brick and the Next core, so experimenting is safe.
   - Start with **C** during hard reset (cores menu), or `.CORE NAME` in NextBASIC (8.3 name).
-  - An asterisk next to the slot number means `core.bit` has changed, and the menu offers an upgrade. The workflow is: build → copy → upgrade → test.
+  - An asterisk next to the slot number means the bitstream has changed, and the menu offers an upgrade. The workflow is: build → copy → upgrade → test.
 - **The user has no MiSTer.** The Next is the main platform, but the Tiki core is kept platform-independent, so a MiSTer port (Cyclone V, Quartus, `emu` top level) is a small addition later.
 
 Details: [research/zxnext-ks3.md](research/zxnext-ks3.md)
@@ -132,9 +132,17 @@ At start-up the monitor program copies itself to the top of RAM (F000 and up) an
 | `tools/decode_prom.py` | Decodes PROM U4 into the memory map, and can emit it as a VHDL constant |
 | `tools/ppm2png.py` | Converts testbench frames to PNG |
 | `platform/zxnext_ks3/constraints/reference/zxnext_pins_issue5.xdc` | Official KS3 pin file (GPL v3) |
+| `platform/zxnext_ks3/constraints/tiki100_ks3.xdc` | Our pin file: only the ports we use, copied from the reference |
+| `platform/zxnext_ks3/rtl/ks3_vga_ddr.vhd` | KS3 DDR VGA output (ODDRs, as in the Next top level) |
+| `platform/zxnext_ks3/rtl/ks3_hdmi_out.vhd` | KS3 HDMI output (DVI signalling, no audio yet) |
+| `rtl/common/tmds_encoder.vhd`, `sim/tb/tb_tmds_encoder.vhd` | Own TMDS encoder (from the DVI spec) and its self-checking testbench |
+| `platform/zxnext_ks3/rtl/ks3_hello_top.vhd` | "Hello world": 720×576@50 test picture on VGA and HDMI. Builds with timing met, **not yet tested on the board** |
+| `platform/zxnext_ks3/vivado/build.tcl`, `build.ps1` | Scripted non-project Vivado build → `vivado/build/<top>/core3.bit`, also copied to `sdcard/machines/tiki100/` |
+| `platform/zxnext_ks3/sdcard/machines/tiki100/core.cfg`, `core.nxi` | Name, maker, year and the picture for the cores menu (firmware 26.11) |
+| `tools/mknxi.py`, `tools/make_core_picture.py` | Make the `core.nxi` menu picture (258 × 108) |
 | `roms/` | `tikirom-2.03w.u10` and `53ls140.u4` (local only, ignored by git) |
 
-Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`, on the user PATH), Python 3.12. Vivado is **not** installed yet.
+Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`, on the user PATH), Python 3.12. Vivado 2026.1 (Artix-7 only, free Basic Tier licence valid to 4 December 2027) in `C:\AMDDesignTools\2026.1`. `build.ps1` finds it there.
 
 ## 5. Open questions / assumptions to verify
 
@@ -161,7 +169,7 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
 
 1. ✅ Video module + testbench
 2. ✅ Run the testbench (GHDL 6.1.0) and fix errors. The video is corrected against MAME. The testbench checks all four modes dot for dot against a reference model (`sim/run_tb_video.ps1`)
-3. ⬜ Install Vivado, build a minimal "hello world" core (test picture on VGA) from the KS3 `.xdc`, and verify the whole chain Vivado → `c:/machines/tiki100/core.bit` → C menu → screen
+3. 🟡 Install Vivado, build a minimal "hello world" core (test picture on VGA) from the KS3 `.xdc`, and verify the whole chain Vivado → `c:/machines/tiki100/core3.bit` → C menu → screen. **Bitstream built on 5 December 2026** (`ks3_hello_top`, VGA + HDMI 720×576@50, WNS +3.6 ns, 250 LUTs). Remaining: test on the user's Next
 4. ⬜ Line doubler 15 → 31 kHz for VGA/HDMI (can be skipped for the first test if a 15 kHz monitor is available)
 5. 🟡 Top level: T80 + ROM (loaded via `resource=` in `core.cfg`) + 64K RAM + memory map (PROM table) / system register + video. Milestone: the monitor ROM starts and shows its start-up screen. **Reached in simulation on 5 December 2026** (`rtl/tiki/tiki100_core.vhd`, `sim/run_tb_core.ps1`): the banner appears after 2 s. The monitor then turns on the floppy motor and waits. Remaining: a minimal FDC so it reaches the boot prompt, and running it on the Next
 6. ⬜ AY-3-8912 (sound + scroll), CTC, keyboard matrix (Next keyboard → Tiki matrix)
