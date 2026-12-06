@@ -92,6 +92,13 @@ Synthesizes one entity on its own with Vivado, writes Vivado's netlist of it as 
 
 ![TIKO booted from an SD card image through the helper CPU](../docs/images/tiko-boot-from-sd-simulation.png)
 
+**Write-back (6 December 2026):** `tools/mkwritetest.py` makes a 400K test disk whose boot sector is a few bytes of Z80 code: seek to track 2 and write sector 3 with 5A 5B 5C … through the FDC (polled, as the Tiki does). With that disk as `A.DSK` and `-Dump`, the helper writes the block back 1 s after the Tiki's last write (5.3 s into the run; 2 block writes on the card: the data and the directory entry). `TIKI100/A.DSK` extracted from `card_after.img` with 7-Zip is identical to the expected image (`--expect`): the sector written, every other byte unchanged.
+
+```powershell
+python tools/mkwritetest.py sim/out/wtest.dsk --expect sim/out/wtest_expect.dsk
+./sim/run_tb_system.ps1 -DiskA sim/out/wtest.dsk -RunMs 7000 -SnapFrames 100000 -Dump
+```
+
 ## `tb_sd_spi` – SPI master and SD card model
 
 ```powershell

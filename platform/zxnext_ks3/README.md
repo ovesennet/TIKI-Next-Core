@@ -95,7 +95,9 @@ The helper CPU (`rtl/ks3_helper.vhd`, program `TIKIHELP.BIN` from `firmware/`) r
 2. Make a folder `TIKI100` in the root of the SD card and put the image for drive A there as `A.DSK` (for example a copy of `tiko_kjerne_v4.01.dsk`), and optionally drive B as `B.DSK`. Sizes: 90K, 200K, 360K, 400K or 800K.
 3. Start the core. The helper looks on card 0 first, then card 1. While it copies the images (about 1 s per 400K) the Tiki is held in reset; then it boots from drive A.
 
-Writes by the Tiki stay in the SRAM for now (lost at power-off): writing back to the card and the on-screen menu for choosing images come next. Without `TIKIHELP.BIN` the Tiki still starts, with no disks.
+**Writing back (firmware version 2):** what the Tiki writes to a disk is written into the `.dsk` file on the card 1 second after its last disk write. Wait a couple of seconds after the Tiki has finished writing before switching off, as with a real disk. Make the image file read-only (on the PC) to mount it write-protected. Keep copies of images you care about. **Tried on the board (6 December 2026):** files created, renamed and deleted in TIKO were still there after switching off and on.
+
+The on-screen menu for choosing images comes next. Without `TIKIHELP.BIN` the Tiki still starts, with no disks.
 
 ### PS/2 keyboard
 

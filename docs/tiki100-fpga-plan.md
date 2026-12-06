@@ -221,7 +221,7 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
 
        ~~Resource estimate: about 11 more block RAMs (8 helper, 1 text buffer, 1 font, 1 dirty bitmap), 45 of 50 in all. If that gets tight, the Tiki's 64K main RAM can move from block RAM to the SRAM.~~
 
-       Order of work: (a) ✅ SPI SD card model + SPI port, tested (6 December 2026); (b) ✅ helper CPU and the SRAM window with the FDC sharing it, firmware that mounts a fixed file, boot TIKO in simulation from the card image (6 December 2026: `TIKI100/A.DSK` and `B.DSK` mounted from a FAT16 card image, TIKO boots to its menu; built for the KS3, 25% of the LUTs, timing met); (c) write-back; (d) on-screen menu and keyboard; (e) on the board; (f) settings file.
+       Order of work: (a) ✅ SPI SD card model + SPI port, tested (6 December 2026); (b) ✅ helper CPU and the SRAM window with the FDC sharing it, firmware that mounts a fixed file, boot TIKO in simulation from the card image (6 December 2026: `TIKI100/A.DSK` and `B.DSK` mounted from a FAT16 card image, TIKO boots to its menu; built for the KS3, 25% of the LUTs, timing met); (c) ✅ write-back (6 December 2026: firmware version 2; a Tiki write reaches the image file on the card in simulation, and on the board creating, renaming and deleting files in TIKO is kept after power-off); (d) on-screen menu and keyboard; (e) on the board; (f) settings file.
 8. ⬜ DART/PIO, optional display modes and configuration
 9. ⬜ (Optional) MiSTer port
 

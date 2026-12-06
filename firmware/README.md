@@ -11,7 +11,12 @@ build.ps1      Builds build/TIKIHELP.BIN and copies it to the SD card folder
 
 The program runs at 0000–9FFF (code, from 0080) with its data at A000 and the stack below C000; C000–FFFF is the window onto the SRAM pages (see `hw.h`). The SRAM area is loaded by the Next firmware from `machines/tiki100/TIKIHELP.BIN` (`resource=TIKIHELP.BIN,1` in `core.cfg`). `main.c` checks the hardware version (port FE) against its own.
 
-**What it does now (step b):** starts card 0 (or card 1 if card 0 does not answer), mounts the FAT file system, copies `TIKI100/A.DSK` and `TIKI100/B.DSK` into the drive areas of the SRAM while the Tiki is held in reset, then starts the Tiki. Writing back, the menu and the settings file come next.
+**What it does now (version 2):**
+
+- Starts card 0 (or card 1 if card 0 does not answer), mounts the FAT file system, copies `TIKI100/A.DSK` and `TIKI100/B.DSK` into the drive areas of the SRAM while the Tiki is held in reset, then starts the Tiki. A file that can not be opened for writing (read-only) is mounted write-protected.
+- **Writing back:** every byte the Tiki's floppy controller writes marks its 512-byte block in the dirty bitmap (hardware). When the FDC has written nothing for 1 second, the helper copies the marked blocks from the SRAM into the image file (`f_lseek` + `f_write` straight from the SRAM window) and calls `f_sync`. A block the Tiki writes again meanwhile is marked again and copied in the next round.
+
+The menu and the settings file come next.
 
 Build:
 
