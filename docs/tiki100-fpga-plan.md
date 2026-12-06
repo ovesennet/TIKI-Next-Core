@@ -221,7 +221,22 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
 
        ~~Resource estimate: about 11 more block RAMs (8 helper, 1 text buffer, 1 font, 1 dirty bitmap), 45 of 50 in all. If that gets tight, the Tiki's 64K main RAM can move from block RAM to the SRAM.~~
 
-       Order of work: (a) ✅ SPI SD card model + SPI port, tested (6 December 2026); (b) ✅ helper CPU and the SRAM window with the FDC sharing it, firmware that mounts a fixed file, boot TIKO in simulation from the card image (6 December 2026: `TIKI100/A.DSK` and `B.DSK` mounted from a FAT16 card image, TIKO boots to its menu; built for the KS3, 25% of the LUTs, timing met); (c) ✅ write-back (6 December 2026: firmware version 2; a Tiki write reaches the image file on the card in simulation, and on the board creating, renaming and deleting files in TIKO is kept after power-off); (d) on-screen menu and keyboard; (e) on the board; (f) settings file.
+       Order of work: (a) ✅ SPI SD card model + SPI port, tested (6 December 2026); (b) ✅ helper CPU and the SRAM window with the FDC sharing it, firmware that mounts a fixed file, boot TIKO in simulation from the card image (6 December 2026: `TIKI100/A.DSK` and `B.DSK` mounted from a FAT16 card image, TIKO boots to its menu; built for the KS3, 25% of the LUTs, timing met); (c) ✅ write-back (6 December 2026: firmware version 2; a Tiki write reaches the image file on the card in simulation, and on the board creating, renaming and deleting files in TIKO is kept after power-off); (d) ✅ on-screen menu and keyboard (6 December 2026, firmware version 3; works on the board: menu from the side button, images chosen for both drives, eject, close, reset);
+
+       **Menu design (6 December 2026):**
+
+       | Part | What |
+       |---|---|
+       | Opening | Either Next side button (NMI buttons, pins T9 / T8) or F12 on a PS/2 keyboard. The Tiki is paused while the menu is open and sees no keys from it. |
+       | Picture | A text window of 48 × 24 characters (8 × 8 font shown at 2×, so 768 × 384 pixels) over the middle of the HDMI/VGA picture: white on blue, a highlighted line for the cursor. `rtl/common/osd_text.vhd` draws it from a text buffer (dual-clock block RAM, written by the helper) and a font ROM; the top level mixes it into the picture after `tiki_video_hd`. Font: font8x8 by Daniel Hepper (public domain). |
+       | Keys | The helper reads the Tiki key matrix (Next and PS/2 keyboards together): cursor up/down, RETUR to choose, BRYT (BREAK / Esc) to go back, letters as shortcuts. |
+       | Two cards | FatFs with two volumes: `0:` is SD card 0, `1:` is SD card 1, both mounted if present, so images can come from either card. |
+       | Main screen | Drive A and B with the image name; choose an image (file browser), eject, write protect on/off, reset the Tiki, close the menu. |
+       | File browser | Folders and `.dsk` files of the five valid sizes, scrolling list, `..` to go up. Not sorted at first (FAT order). |
+       | Changing an image | The old image's dirty blocks are written back first, then the new file is copied into the SRAM. |
+       | Settings | `TIKI100/TIKI100.CFG` on the card the helper started from: the last image path for A and B. Read at start-up (falling back to `TIKI100/A.DSK` / `B.DSK`), written when an image is changed. |
+       | Helper I/O | 50/51 text address, 52 text data (auto-increment), 53 bit 0 = show the window; 60–6B the Tiki key matrix (column 0–11, 1 = pressed); 6C bit 0 = menu button or F12; 40 bit 2 = keys go to the helper only. |
+       | Testing | `osd_text` with a self-checking testbench (pixels against a model); the menu firmware in `tb_ks3_system` with keys pressed by the testbench and the text buffer printed as text. | (e) on the board; (f) ✅ settings file (with the menu).
 8. ⬜ DART/PIO, optional display modes and configuration
 9. ⬜ (Optional) MiSTer port
 

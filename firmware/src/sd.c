@@ -10,7 +10,7 @@
 #include "hw.h"
 
 static uint8_t sel_mask;      /* chip select of the card in use */
-static uint8_t block_addr;    /* 1 = SDHC/SDXC (block addresses) */
+static uint8_t hc[2];         /* per card: 1 = SDHC/SDXC (block addresses) */
 
 static uint8_t spi(uint8_t b)
 {
@@ -75,7 +75,20 @@ static uint8_t command(uint8_t cmd, uint32_t arg, uint8_t crc)
     return r;
 }
 
+static uint8_t init(uint8_t card);
+
+/* start a card; the SPI clock is back at 10 MHz afterwards, whether the
+   card answered or not (a card that is not there must not leave the clock
+   at 400 kHz for the other card) */
 uint8_t sd_init(uint8_t card)
+{
+    uint8_t r = init(card);
+    deselect();
+    SPI_DIV = 0;                        /* 10 MHz */
+    return r;
+}
+
+static uint8_t init(uint8_t card)
 {
     uint8_t r, i, v2;
     uint8_t ocr[4];
@@ -111,25 +124,24 @@ uint8_t sd_init(uint8_t card)
         }
     } while (r != 0);
 
-    block_addr = 0;
+    hc[card] = 0;
     if (command(58, 0, 0xFF) == 0) {
         for (i = 0; i < 4; i++)
             ocr[i] = spi(0xFF);
         if (ocr[0] & 0x40)
-            block_addr = 1;
+            hc[card] = 1;
     }
-    if (!block_addr)
+    if (!hc[card])
         command(16, 512, 0xFF);
-    deselect();
-    SPI_DIV = 0;                        /* 10 MHz */
     return 0;
 }
 
-uint8_t sd_read(uint32_t lba, uint8_t *buf)
+uint8_t sd_read(uint8_t card, uint32_t lba, uint8_t *buf)
 {
     uint16_t n;
     uint8_t r;
-    if (command(17, block_addr ? lba : lba << 9, 0xFF) != 0) {
+    sel_mask = card ? 2 : 1;
+    if (command(17, hc[card] ? lba : lba << 9, 0xFF) != 0) {
         deselect();
         return 1;
     }
@@ -150,10 +162,11 @@ uint8_t sd_read(uint32_t lba, uint8_t *buf)
     return 0;
 }
 
-uint8_t sd_write(uint32_t lba, const uint8_t *buf)
+uint8_t sd_write(uint8_t card, uint32_t lba, const uint8_t *buf)
 {
     uint8_t r;
-    if (command(24, block_addr ? lba : lba << 9, 0xFF) != 0) {
+    sel_mask = card ? 2 : 1;
+    if (command(24, hc[card] ? lba : lba << 9, 0xFF) != 0) {
         deselect();
         return 1;
     }

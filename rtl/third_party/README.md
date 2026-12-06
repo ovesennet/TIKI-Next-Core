@@ -7,6 +7,7 @@ The project is GPL-3.0-or-later. Everything placed here **must be GPL v3 compati
 | Folder | What | Suggested source | Licence |
 |---|---|---|---|
 | `t80/` | Z80 CPU | ✅ Added. T80 v351 from MiSTer-devel/ZX-Spectrum_MISTer, see `t80/SOURCE.md`. Not the Next variant `t80n`, which has Z80N extensions | BSD-style (Wallner) |
+| `font8x8/` | 8 × 8 font for the on-screen menu | ✅ Added. font8x8 by Daniel Hepper, see `font8x8/SOURCE.md` | Public domain |
 | `ay/` | AY-3-8912 | `ym2149.vhd` from the Next repository, or `jt49` (Jose Tejada) | GPL v3 |
 | `z80_ctc/`, `z80_dart/`, `z80_pio/` | Z80 peripherals | Available in several MiSTer cores (e.g. Amstrad/Coleco/MSX). To be evaluated | Varies |
 | `fdc/` | WD17xx/FD1797 | `wd1793` from MiSTer (Sorgelig), Verilog | GPL |

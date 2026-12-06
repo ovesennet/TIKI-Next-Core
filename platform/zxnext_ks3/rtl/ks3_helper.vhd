@@ -33,7 +33,14 @@
 --          the image.
 --   30, 31 millisecond timer: reading 30 latches the 16-bit count and
 --          returns the low byte; 31 returns the high byte
---   40     bit 0 = pause the Tiki, bit 1 = hold the Tiki in reset (r/w);
+--   50, 51 on-screen text address (bits 7-0, bits 10-8): row * 64 + column
+--   52     write: character at the text address, address + 1
+--   53     bit 0 = show the text window (r/w)
+--   60-6B  read: Tiki key matrix column 0-11 (1 = pressed), Next and PS/2
+--          keyboards together
+--   6C     read: bit 0 = menu button (a Next side button or F12 on PS/2)
+--   40     bit 0 = pause the Tiki, bit 1 = hold the Tiki in reset, bit 2 =
+--          the Tiki sees no keys (r/w);
 --          0 after reset, so the Tiki runs even without the helper program
 --   FE     read: hardware version (HW_VERSION)
 --   FF     write: debug character (printed by the testbench)
@@ -79,6 +86,15 @@ entity ks3_helper is
     -- Tiki control
     tiki_pause : out std_logic;
     tiki_reset : out std_logic;
+    keys_block : out std_logic;                 -- the Tiki sees no keys
+
+    -- menu: keys, button and the on-screen text window
+    keys       : in  std_logic_vector(95 downto 0);
+    menu_btn   : in  std_logic;
+    osd_we     : out std_logic;
+    osd_addr   : out std_logic_vector(10 downto 0);
+    osd_data   : out std_logic_vector(7 downto 0);
+    osd_show   : out std_logic;
 
     -- debug characters
     dbg_wr     : out std_logic;
@@ -146,7 +162,12 @@ architecture rtl of ks3_helper is
   signal ms        : unsigned(15 downto 0) := (others => '0');
   signal ms_hi     : std_logic_vector(7 downto 0) := (others => '0');
 
-  signal ctrl      : std_logic_vector(1 downto 0) := "00";   -- Tiki runs
+  signal ctrl      : std_logic_vector(2 downto 0) := "000";  -- Tiki runs
+  signal t_addr    : unsigned(10 downto 0) := (others => '0');
+  signal show_r    : std_logic := '0';
+  signal keys_s1, keys_s2 : std_logic_vector(95 downto 0) := (others => '0');
+  signal btn_s     : std_logic_vector(1 downto 0) := "00";
+  signal key_col   : std_logic_vector(7 downto 0);
 begin
 
   reset_n <= not reset;
@@ -228,7 +249,14 @@ begin
     d_q                                  when x"22",
     std_logic_vector(ms(7 downto 0))     when x"30",
     ms_hi                                when x"31",
-    "000000" & ctrl                      when x"40",
+    "00000" & ctrl                       when x"40",
+    std_logic_vector(t_addr(7 downto 0)) when x"50",
+    "00000" & std_logic_vector(t_addr(10 downto 8)) when x"51",
+    "0000000" & show_r                   when x"53",
+    key_col                              when x"60" | x"61" | x"62" | x"63" |
+                                              x"64" | x"65" | x"66" | x"67" |
+                                              x"68" | x"69" | x"6A" | x"6B",
+    "0000000" & btn_s(1)                 when x"6C",
     std_logic_vector(to_unsigned(HW_VERSION, 8)) when x"FE",
     x"FF"                                when others;
 
@@ -267,7 +295,9 @@ begin
         sz_a    <= (others => '0');
         sz_b    <= (others => '0');
         wp      <= "00";
-        ctrl    <= "00";
+        ctrl    <= "000";
+        t_addr  <= (others => '0');
+        show_r  <= '0';
       else
         -- start of an I/O read: latch the timer
         if io_rd = '1' and io_rd_d = '0' and a(7 downto 0) = x"30" then
@@ -300,7 +330,11 @@ begin
             when x"15" => sz_b(15 downto 8) <= dout;
             when x"16" => sz_b(19 downto 16) <= dout(3 downto 0);
             when x"17" => wp(1) <= dout(0);
-            when x"40" => ctrl <= dout(1 downto 0);
+            when x"40" => ctrl <= dout(2 downto 0);
+            when x"50" => t_addr(7 downto 0) <= unsigned(dout);
+            when x"51" => t_addr(10 downto 8) <= unsigned(dout(2 downto 0));
+            when x"52" => t_addr <= t_addr + 1;
+            when x"53" => show_r <= dout(0);
             when x"FF" => dbg_char <= dout; dbg_wr <= '1';
             when others => null;
           end case;
@@ -400,5 +434,26 @@ begin
   wprot      <= wp;
   tiki_pause <= ctrl(0);
   tiki_reset <= ctrl(1);
+  keys_block <= ctrl(2);
+
+  -- keys and menu button, synchronised
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      keys_s1 <= keys;
+      keys_s2 <= keys_s1;
+      btn_s   <= btn_s(0) & menu_btn;
+    end if;
+  end process;
+
+  key_col <= keys_s2(to_integer(unsigned(a(3 downto 0))) * 8 + 7 downto
+                     to_integer(unsigned(a(3 downto 0))) * 8)
+             when unsigned(a(3 downto 0)) < 12 else x"00";
+
+  -- text buffer writes: port 52, once per I/O cycle
+  osd_we   <= '1' when io_wr = '1' and io_wr_d = '0' and a(7 downto 0) = x"52" else '0';
+  osd_addr <= std_logic_vector(t_addr);
+  osd_data <= dout;
+  osd_show <= show_r;
 
 end architecture;

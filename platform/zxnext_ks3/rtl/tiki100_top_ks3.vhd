@@ -37,6 +37,10 @@
 -- Floppy: disk images from the SD card through the helper CPU (see
 -- ks3_tiki_system, ks3_helper and firmware/).
 --
+-- Disk menu: either side button (DivMMC / Multiface) or F12 on a PS/2
+-- keyboard asks the helper for its menu; osd_text draws the helper's text
+-- window over the HDMI/VGA picture.
+--
 -- Not yet connected: sound, serial ports.
 
 library ieee;
@@ -55,6 +59,8 @@ entity tiki100_top_ks3 is
   port (
     clock_50_i    : in    std_logic;
     btn_reset_n_i : in    std_logic;
+    btn_divmmc_n_i    : in std_logic;   -- side buttons: open the disk menu
+    btn_multiface_n_i : in std_logic;
 
     -- SRAM
     ram_addr_o    : out   std_logic_vector(20 downto 0);
@@ -117,6 +123,15 @@ architecture rtl of tiki100_top_ks3 is
   signal btn_sync     : std_logic_vector(2 downto 0) := (others => '1');
 
   signal btn_reset  : std_logic;
+  signal menu_sync  : std_logic_vector(2 downto 0) := (others => '0');
+  signal menu_btn   : std_logic;
+  signal ps2_f12    : std_logic_vector(1 downto 0);
+  signal osd_we     : std_logic;
+  signal osd_addr   : std_logic_vector(10 downto 0);
+  signal osd_data   : std_logic_vector(7 downto 0);
+  signal osd_show   : std_logic;
+  signal rgb_o      : std_logic_vector(7 downto 0);
+  signal de_o, hs_o, vs_o : std_logic;
 
   -- video
   signal ext_addr   : std_logic_vector(13 downto 0);
@@ -209,6 +224,16 @@ begin
 
   btn_reset <= not btn_sync(2);
 
+  -- menu request: a side button or F12
+  process (clk_sys)
+  begin
+    if rising_edge(clk_sys) then
+      menu_sync <= menu_sync(1 downto 0) &
+                   ((not btn_divmmc_n_i) or (not btn_multiface_n_i));
+    end if;
+  end process;
+  menu_btn <= menu_sync(2) or ps2_f12(0) or ps2_f12(1);
+
   ---------------------------------------------------------------------------
   -- The Tiki-100 with the helper CPU, SRAM and SD card
   ---------------------------------------------------------------------------
@@ -242,6 +267,11 @@ begin
       sd_mosi    => sd_mosi_o,
       sd_miso    => sd_miso_i,
       fd_busy    => open,
+      menu_btn   => menu_btn,
+      osd_we     => osd_we,
+      osd_addr   => osd_addr,
+      osd_data   => osd_data,
+      osd_show   => osd_show,
       dbg_wr     => open,
       dbg_char   => open
     );
@@ -293,7 +323,8 @@ begin
         code  => ps2_code(i),
         valid => ps2_valid(i),
         err   => ps2_err(i),
-        keys  => ps2_keys(i)
+        keys  => ps2_keys(i),
+        f12   => ps2_f12(i)
       );
   end generate;
 
@@ -318,13 +349,32 @@ begin
       vsync     => vs
     );
 
-  hs_n <= not hs;
-  vs_n <= not vs;
+  -- the helper's menu window over the picture
+  osd : entity work.osd_text
+    port map (
+      wclk    => clk_sys,
+      we      => osd_we,
+      waddr   => osd_addr,
+      wdata   => osd_data,
+      show    => osd_show,
+      clk     => clk_pix,
+      rgb_in  => rgb,
+      de_in   => de,
+      hs_in   => hs,
+      vs_in   => vs,
+      rgb_out => rgb_o,
+      de_out  => de_o,
+      hs_out  => hs_o,
+      vs_out  => vs_o
+    );
+
+  hs_n <= not hs_o;
+  vs_n <= not vs_o;
 
   -- RRRGGGBB -> 8 bits per channel
-  r8 <= rgb(7 downto 5) & rgb(7 downto 5) & rgb(7 downto 6);
-  g8 <= rgb(4 downto 2) & rgb(4 downto 2) & rgb(4 downto 3);
-  b8 <= rgb(1 downto 0) & rgb(1 downto 0) & rgb(1 downto 0) & rgb(1 downto 0);
+  r8 <= rgb_o(7 downto 5) & rgb_o(7 downto 5) & rgb_o(7 downto 6);
+  g8 <= rgb_o(4 downto 2) & rgb_o(4 downto 2) & rgb_o(4 downto 3);
+  b8 <= rgb_o(1 downto 0) & rgb_o(1 downto 0) & rgb_o(1 downto 0) & rgb_o(1 downto 0);
 
   vga : entity work.ks3_vga_ddr
     port map (
@@ -354,7 +404,7 @@ begin
       r8       => r8,
       g8       => g8,
       b8       => b8,
-      de       => de,
+      de       => de_o,
       hsync    => hs_n,       -- levels as on the wire
       vsync    => vs_n,
       hdmi_p_o => hdmi_p_o,

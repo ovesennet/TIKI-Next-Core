@@ -214,3 +214,9 @@ set_property PACKAGE_PIN L1 [get_ports sd_miso_i]
 set_property IOSTANDARD LVTTL [get_ports {sd_sclk_o sd_mosi_o sd_miso_i}]
 set_property DRIVE 4 [get_ports {sd_sclk_o sd_mosi_o}]
 set_property PULLUP true [get_ports sd_miso_i]
+
+# Side buttons (DivMMC, Multiface): open the disk menu
+set_property PACKAGE_PIN T9 [get_ports btn_divmmc_n_i]
+set_property PACKAGE_PIN T8 [get_ports btn_multiface_n_i]
+set_property IOSTANDARD LVCMOS33 [get_ports {btn_divmmc_n_i btn_multiface_n_i}]
+set_property PULLUP true [get_ports {btn_divmmc_n_i btn_multiface_n_i}]

@@ -22,6 +22,7 @@
 --   arrows, F1-F6, the numeric keypad.
 --   Tiki keys with no PC key: F7 = HJELP, F8 = VTAB, F9 = keypad %,
 --   F10 = keypad =.
+--   F12 is not a Tiki key: it is given on its own output (f12), for a menu.
 --
 -- Two PC keys on one Tiki key (left and right Shift, Ctrl, Alt) share the
 -- bit: releasing one releases the Tiki key even if the other is still held.
@@ -38,7 +39,8 @@ entity tiki_ps2_keymap is
     code  : in  std_logic_vector(7 downto 0);
     valid : in  std_logic;
     err   : in  std_logic;
-    keys  : out std_logic_vector(95 downto 0)    -- '1' = pressed
+    keys  : out std_logic_vector(95 downto 0);   -- '1' = pressed
+    f12   : out std_logic                        -- '1' while F12 is held
   );
 end entity;
 
@@ -162,12 +164,14 @@ architecture rtl of tiki_ps2_keymap is
   end function;
 
   signal keys_r : std_logic_vector(95 downto 0) := (others => '0');
+  signal f12_r  : std_logic := '0';
   signal ext    : std_logic := '0';
   signal rel    : std_logic := '0';
   signal skip   : natural range 0 to 7 := 0;
 begin
 
   keys <= keys_r;
+  f12  <= f12_r;
 
   process (clk)
     variable k : natural range 0 to 127;
@@ -175,6 +179,7 @@ begin
     if rising_edge(clk) then
       if reset = '1' or err = '1' then
         keys_r <= (others => '0');
+        f12_r  <= '0';
         ext    <= '0';
         rel    <= '0';
         skip   <= 0;
@@ -190,7 +195,11 @@ begin
         elsif rel = '0' and ext = '0' and
               (code = x"AA" or code = x"00" or code = x"FC" or code = x"FF") then
           keys_r <= (others => '0');
+          f12_r  <= '0';
         else
+          if ext = '0' and code = x"07" then
+            f12_r <= not rel;
+          end if;
           k := tiki_key(ext, code);
           if k < 96 then
             keys_r(k) <= not rel;

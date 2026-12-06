@@ -1,0 +1,355 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Tommy Ovesen
+ *
+ * menu.c - the on-screen disk menu.
+ *
+ * Main screen: drives A and B with their images, and a list of actions
+ * (choose an image, eject, write protect, reset the Tiki, close). The file
+ * browser lists the cards, folders and .dsk files of the five image sizes.
+ * Keys: cursor up/down and SIDEOPP/SIDENED to move, RETUR to choose, BRYT to
+ * go back. The menu button (side button or F12) closes the menu too.
+ */
+#include <string.h>
+#include "menu.h"
+#include "osd.h"
+#include "keys.h"
+#include "disk.h"
+#include "hw.h"
+#include "ff.h"
+
+#define LIST_TOP  3
+#define LIST_ROWS 19
+
+static char line[OSD_COLS + 1];
+static uint8_t btn_prev;
+
+/* the menu button was pressed (not held) */
+static uint8_t button(void)
+{
+    uint8_t b = MENU_BTN & 1, edge = b && !btn_prev;
+    btn_prev = b;
+    return edge;
+}
+
+static void title(const char *t)
+{
+    osd_text(0, 0, t, OSD_COLS, 1);
+}
+
+static void help(const char *h)
+{
+    osd_text(OSD_ROWS - 1, 0, h, OSD_COLS, 0);
+}
+
+static void message(const char *m)
+{
+    osd_text(OSD_ROWS - 2, 0, m, OSD_COLS, 0);
+}
+
+/*---------------------------------------------------------------------------
+ * File browser
+ *-------------------------------------------------------------------------*/
+
+static char bpath[PATH_LEN];     /* "" = list of cards, "0:" = card root, "0:/DIR" */
+static char chosen[PATH_LEN];
+static DIR dir;
+static FILINFO fno;
+
+/* a .dsk file of one of the image sizes (written with indexes: SDCC 4.6.0
+   stopped with an internal error on a pointer into fno.fname here) */
+static uint8_t is_dsk(void)
+{
+    uint16_t n = strlen(fno.fname);
+    if (n < 5 || fno.fname[n - 4] != '.')
+        return 0;
+    if ((fno.fname[n - 3] | 0x20) != 'd' || (fno.fname[n - 2] | 0x20) != 's' ||
+        (fno.fname[n - 1] | 0x20) != 'k')
+        return 0;
+    return size_ok(fno.fsize);
+}
+
+/* next folder or image in the open folder; 0 at the end */
+static uint8_t next_entry(void)
+{
+    for (;;) {
+        if (f_readdir(&dir, &fno) != FR_OK || fno.fname[0] == 0)
+            return 0;
+        if (fno.fattrib & (AM_HID | AM_SYS))
+            continue;
+        if (fno.fattrib & AM_DIR) {
+            if (fno.fname[0] != '.')
+                return 1;
+        } else if (is_dsk()) {
+            return 1;
+        }
+    }
+}
+
+/* entry i: 0 = "..", then the folder's entries. In the card list: the cards. */
+static uint8_t get_entry(uint16_t i)
+{
+    uint16_t n = 1;
+    uint8_t c;
+    if (!bpath[0]) {
+        for (c = 0; c < 2; c++) {
+            if (card_ok[c] && i-- == 0) {
+                fno.fname[0] = '0' + c;
+                fno.fname[1] = ':';
+                fno.fname[2] = 0;
+                fno.fattrib = AM_DIR;
+                return 1;
+            }
+        }
+        return 0;
+    }
+    if (i == 0) {
+        strcpy(fno.fname, "..");
+        fno.fattrib = AM_DIR;
+        return 1;
+    }
+    if (f_opendir(&dir, bpath) != FR_OK)
+        return 0;
+    while (next_entry()) {
+        if (n++ == i) {
+            f_closedir(&dir);
+            return 1;
+        }
+    }
+    f_closedir(&dir);
+    return 0;
+}
+
+static uint16_t count_entries(void)
+{
+    uint16_t n = 0;
+    while (get_entry(n))
+        n++;
+    return n;
+}
+
+static const char *size_text(uint32_t s)
+{
+    if (s == 92160UL)  return "  90K";
+    if (s == 204800UL) return " 200K";
+    if (s == 368640UL) return " 360K";
+    if (s == 409600UL) return " 400K";
+    return " 800K";
+}
+
+static void draw_entry(uint8_t row, uint8_t sel)
+{
+    uint8_t n;
+    strncpy(line, fno.fname, OSD_COLS - 10);
+    line[OSD_COLS - 10] = 0;
+    n = strlen(line);
+    if (fno.fattrib & AM_DIR) {
+        if (bpath[0] && strcmp(fno.fname, ".."))
+            line[n++] = '/';
+        line[n] = 0;
+    } else {
+        while (n < OSD_COLS - 8)
+            line[n++] = ' ';
+        line[n] = 0;
+        strcat(line, size_text(fno.fsize));
+    }
+    osd_text(row, 1, line, OSD_COLS - 2, sel);
+}
+
+static void draw_list(uint16_t top, uint16_t sel, uint16_t count)
+{
+    uint8_t r;
+    osd_text(1, 0, bpath[0] ? bpath : "SD cards", OSD_COLS, 0);
+    for (r = 0; r < LIST_ROWS; r++) {
+        if (top + r < count && get_entry(top + r))
+            draw_entry(LIST_TOP + r, top + r == sel);
+        else
+            osd_text(LIST_TOP + r, 0, "", OSD_COLS, 0);
+    }
+}
+
+/* choose an image; returns its path in "chosen", or 0 if cancelled */
+static uint8_t browse(uint8_t drive)
+{
+    uint16_t count, top = 0, sel = 0;
+    char *p;
+    uint8_t k, len;
+
+    osd_clear();
+    strcpy(line, " Choose an image for drive ");
+    strcat(line, drive ? "B" : "A");
+    title(line);
+    help(" Up/Down: move   RETUR: open/choose   BRYT: back");
+    /* start in the folder of the drive's image */
+    strcpy(bpath, dpath[drive]);
+    p = strrchr(bpath, '/');
+    if (p)
+        *p = 0;
+    else
+        bpath[0] = 0;
+    if (bpath[0] && f_opendir(&dir, bpath) != FR_OK)
+        bpath[0] = 0;
+    else if (bpath[0])
+        f_closedir(&dir);
+
+    count = count_entries();
+    draw_list(top, sel, count);
+    for (;;) {
+        k = key_get();
+        if (button())
+            return 0;
+        if (k == K_NONE)
+            continue;
+        if (k == K_BACK)
+            return 0;
+        if (k == K_UP && sel > 0)
+            sel--;
+        else if (k == K_DOWN && sel + 1 < count)
+            sel++;
+        else if (k == K_PGUP)
+            sel = sel > LIST_ROWS ? sel - LIST_ROWS : 0;
+        else if (k == K_PGDN)
+            sel = sel + LIST_ROWS < count ? sel + LIST_ROWS : (count ? count - 1 : 0);
+        else if (k == K_ENTER && get_entry(sel)) {
+            if (!bpath[0]) {                          /* a card */
+                strcpy(bpath, fno.fname);
+            } else if (!strcmp(fno.fname, "..")) {     /* up */
+                p = strrchr(bpath, '/');
+                if (p)
+                    *p = 0;
+                else
+                    bpath[0] = 0;
+            } else {
+                len = strlen(bpath);
+                if (len + strlen(fno.fname) + 2 >= PATH_LEN)
+                    continue;
+                bpath[len] = '/';
+                strcpy(bpath + len + 1, fno.fname);
+                if (!(fno.fattrib & AM_DIR)) {
+                    strcpy(chosen, bpath);
+                    return 1;
+                }
+            }
+            count = count_entries();
+            top = sel = 0;
+        }
+        if (sel < top)
+            top = sel;
+        if (sel >= top + LIST_ROWS)
+            top = sel - LIST_ROWS + 1;
+        draw_list(top, sel, count);
+    }
+}
+
+/*---------------------------------------------------------------------------
+ * Main screen
+ *-------------------------------------------------------------------------*/
+
+#define NITEMS 8
+static const char *const items[NITEMS] = {
+    "Drive A: choose an image",
+    "Drive A: eject",
+    "Drive A: write protect on/off",
+    "Drive B: choose an image",
+    "Drive B: eject",
+    "Drive B: write protect on/off",
+    "Reset the Tiki",
+    "Close the menu"
+};
+
+static void draw_drive(uint8_t d)
+{
+    line[0] = 'A' + d;
+    line[1] = ':';
+    line[2] = ' ';
+    if (dsize[d]) {
+        strncpy(line + 3, dpath[d], OSD_COLS - 18);
+        line[OSD_COLS - 15] = 0;
+        if (dwp[d])
+            strcat(line, " (protected)");
+    } else {
+        strcpy(line + 3, "(no disk)");
+    }
+    osd_text(2 + d, 1, line, OSD_COLS - 2, 0);
+}
+
+static void draw_main(uint8_t sel)
+{
+    uint8_t i;
+    title(" Tiki-100 disk menu");
+    draw_drive(0);
+    draw_drive(1);
+    for (i = 0; i < NITEMS; i++)
+        osd_text(5 + i, 1, items[i], OSD_COLS - 2, i == sel);
+    help(" Up/Down: move   RETUR: choose   BRYT: close");
+}
+
+void menu_run(void)
+{
+    uint8_t sel = 0, k, d, reset = 0;
+    uint16_t t;
+
+    TIKI_CTRL = TIKI_PAUSE | TIKI_NOKEYS;
+    btn_prev = MENU_BTN & 1;
+    osd_clear();
+    draw_main(sel);
+    osd_show(1);
+    (void)key_get();                 /* keys held now do not count */
+
+    for (;;) {
+        k = key_get();
+        if (button() || k == K_BACK)
+            break;
+        if (k == K_UP && sel > 0)
+            sel--;
+        else if (k == K_DOWN && sel + 1 < NITEMS)
+            sel++;
+        else if (k == K_ENTER) {
+            d = sel / 3;
+            if (sel == 6) {
+                reset = 1;
+                break;
+            }
+            if (sel == 7)
+                break;
+            switch (sel % 3) {
+            case 0:
+                if (browse(d)) {
+                    osd_clear();
+                    draw_main(sel);
+                    message(" Loading ...");
+                    if (disk_insert(d, chosen))
+                        message(" Could not load the image");
+                    else
+                        message("");
+                    settings_save();
+                } else {
+                    osd_clear();
+                }
+                break;
+            case 1:
+                disk_eject(d);
+                settings_save();
+                break;
+            case 2:
+                disk_set_wp(d, !dwp[d]);
+                break;
+            }
+        } else if (k == K_NONE) {
+            continue;
+        }
+        draw_main(sel);
+    }
+
+    osd_show(0);
+    if (reset) {
+        TIKI_CTRL = TIKI_PAUSE | TIKI_RESET | TIKI_NOKEYS;
+        t = ms_now();
+        while ((uint16_t)(ms_now() - t) < 20)
+            ;
+    }
+    /* wait until the keys are let go, so the Tiki does not see them */
+    t = ms_now();
+    while (keys_any() && (uint16_t)(ms_now() - t) < 2000)
+        ;
+    TIKI_CTRL = 0;
+}

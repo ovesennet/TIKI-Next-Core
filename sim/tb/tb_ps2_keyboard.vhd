@@ -32,6 +32,7 @@ architecture sim of tb_ps2_keyboard is
   signal valid    : std_logic;
   signal err      : std_logic;
   signal keys     : std_logic_vector(95 downto 0);
+  signal f12      : std_logic;
 
   -- expected mapping: extended?, scan code, Tiki column (Y1 = 0) and bit
   type entry is record
@@ -112,7 +113,7 @@ begin
 
   km : entity work.tiki_ps2_keymap
     port map (clk => clk, reset => reset, code => code, valid => valid,
-              err => err, keys => keys);
+              err => err, keys => keys, f12 => f12);
 
   stim : process
     variable errors : natural := 0;
@@ -224,6 +225,14 @@ begin
     expect("Pause ignored", keys = NO_KEYS);
     press(false, 16#1C#);
     expect("A after Pause", keys = only(11));
+
+    -- F12: its own output, no Tiki key
+    let_go(false, 16#1C#);
+    press(false, 16#07#);
+    expect("F12 held: f12 = 1, no Tiki key", f12 = '1' and keys = NO_KEYS);
+    let_go(false, 16#07#);
+    expect("F12 released: f12 = 0", f12 = '0');
+    press(false, 16#1C#);
 
     -- power-on code AA releases everything
     send(16#AA#);

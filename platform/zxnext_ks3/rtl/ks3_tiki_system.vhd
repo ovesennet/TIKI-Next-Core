@@ -61,6 +61,14 @@ entity ks3_tiki_system is
     sd_miso    : in    std_logic;
 
     fd_busy    : out   std_logic;
+
+    -- menu
+    menu_btn   : in    std_logic := '0';
+    osd_we     : out   std_logic;
+    osd_addr   : out   std_logic_vector(10 downto 0);
+    osd_data   : out   std_logic_vector(7 downto 0);
+    osd_show   : out   std_logic;
+
     dbg_wr     : out   std_logic;
     dbg_char   : out   std_logic_vector(7 downto 0)
   );
@@ -94,6 +102,8 @@ architecture rtl of ks3_tiki_system is
   signal size_a, size_b : std_logic_vector(19 downto 0);
   signal wprot     : std_logic_vector(1 downto 0);
   signal sd_cs_n   : std_logic_vector(1 downto 0);
+  signal keys_block : std_logic;
+  signal tiki_keys : std_logic_vector(12*8-1 downto 0);
 begin
 
   ---------------------------------------------------------------------------
@@ -171,7 +181,7 @@ begin
       rom_wr      => rom_wr,
       rom_addr    => rom_addr,
       rom_data    => rdata,
-      keys        => keys,
+      keys        => tiki_keys,
       rgb         => rgb,
       de          => de,
       hsync_n     => hsync_n,
@@ -203,6 +213,7 @@ begin
   -- Helper CPU
   ---------------------------------------------------------------------------
   h_rst <= reset or not load_done;
+  tiki_keys <= (others => '0') when keys_block = '1' else keys;
 
   helper : entity work.ks3_helper
     generic map (BASE_A => BASE_A, BASE_B => BASE_B)
@@ -213,7 +224,9 @@ begin
       sd_cs_n => sd_cs_n, sd_sck => sd_sck, sd_mosi => sd_mosi, sd_miso => sd_miso,
       size_a => size_a, size_b => size_b, wprot => wprot,
       fdc_wr => f_wr_done, fdc_addr => f_addr,
-      tiki_pause => pause, tiki_reset => hold,
+      tiki_pause => pause, tiki_reset => hold, keys_block => keys_block,
+      keys => keys, menu_btn => menu_btn,
+      osd_we => osd_we, osd_addr => osd_addr, osd_data => osd_data, osd_show => osd_show,
       dbg_wr => dbg_wr, dbg_char => dbg_char);
 
   sd_cs0_n <= sd_cs_n(0);

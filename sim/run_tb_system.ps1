@@ -3,7 +3,7 @@
 # Runs the whole KS3 system (Tiki core + helper CPU + SRAM and SD card models).
 # Builds the firmware and an SD card image first.
 # Usage: ./sim/run_tb_system.ps1 -DiskA <a.dsk> [-DiskB <b.dsk>] [-RunMs 3000]
-#        [-SnapFrames 50] [-Extra 'PATH=HOSTFILE', ...] [-Dump]
+#        [-SnapFrames 50] [-Extra 'PATH=HOSTFILE', ...] [-Dump] [-MenuTest]
 # Output in sim/out: sys_<n>.ppm/.png, card.img (and card_after.img with -Dump).
 # Uses NVC (see run_tb_core.ps1 for how it is found).
 param(
@@ -12,7 +12,9 @@ param(
     [int]$RunMs = 3000,
     [int]$SnapFrames = 50,
     [string[]]$Extra = @(),
-    [switch]$Dump
+    [switch]$Dump,
+    [switch]$MenuTest,
+    [string[]]$Generics = @()
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -65,6 +67,8 @@ $g = @("-gRUN_MS=$RunMs", "-gSNAP_FRAMES=$SnapFrames",
        "-gROM_FILE=$(Join-Path $root 'roms/tikirom-2.03w.u10')",
        "-gHELP_FILE=$help", "-gCARD_IMAGE=$card")
 if ($Dump) { $g += "-gDUMP_FILE=$(Join-Path $out 'card_after.img')" }
+if ($MenuTest) { $g += '-gMENU_TEST=true' }
+$g += $Generics
 
 Push-Location $out
 try {

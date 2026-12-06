@@ -16,7 +16,8 @@ if (-not (Test-Path $sdcc)) { throw "SDCC not found in $bin. Set `$env:SDCC_BIN.
 $out = Join-Path $here 'build'
 New-Item -ItemType Directory -Force $out | Out-Null
 $cflags = @('-mz80', '--opt-code-size', '--std-sdcc11', '-I', "$here/src", '-I', "$here/third_party/fatfs")
-$csrc = @("$here/src/main.c", "$here/src/sd.c", "$here/src/diskio.c",
+$csrc = @("$here/src/main.c", "$here/src/disk.c", "$here/src/menu.c", "$here/src/osd.c",
+          "$here/src/keys.c", "$here/src/sd.c", "$here/src/diskio.c",
           "$here/third_party/fatfs/ff.c", "$here/third_party/fatfs/ffunicode.c")
 
 Push-Location $out

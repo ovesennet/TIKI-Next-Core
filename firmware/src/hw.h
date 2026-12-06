@@ -29,9 +29,20 @@ __sfr __at 0x21 DIRTY_HI;
 __sfr __at 0x22 DIRTY_DATA;   /* read and clear, index + 1 */
 __sfr __at 0x30 MS_LO;        /* millisecond timer; read LO first */
 __sfr __at 0x31 MS_HI;
-__sfr __at 0x40 TIKI_CTRL;    /* bit 0 pause, bit 1 hold in reset */
+__sfr __at 0x40 TIKI_CTRL;    /* bit 0 pause, bit 1 hold in reset, bit 2 no keys to the Tiki */
+__sfr __at 0x50 OSD_ADDR_LO;  /* text address: row * 64 + column */
+__sfr __at 0x51 OSD_ADDR_HI;
+__sfr __at 0x52 OSD_DATA;     /* write a character, address + 1 */
+__sfr __at 0x53 OSD_SHOW;     /* bit 0: show the text window */
+__sfr __at 0x6C MENU_BTN;     /* bit 0: side button or F12 */
 __sfr __at 0xFE HW_VERSION;
 __sfr __at 0xFF DEBUG_OUT;
+
+#define TIKI_PAUSE  1
+#define TIKI_RESET  2
+#define TIKI_NOKEYS 4
+
+#define KEY_PORT 0x60          /* 60-6B: Tiki key matrix columns, 1 = pressed */
 
 #define WINDOW ((uint8_t *)0xC000)
 #define PAGE_A (0x100000UL / 16384)     /* first SRAM page of drive A */
@@ -42,6 +53,9 @@ static inline uint16_t ms_now(void)
     uint8_t lo = MS_LO;
     return ((uint16_t)MS_HI << 8) | lo;
 }
+
+/* read any I/O port (for the key matrix) */
+uint8_t io_in(uint8_t port);
 
 void dbg_puts(const char *s);
 void dbg_hex(uint32_t v, uint8_t digits);

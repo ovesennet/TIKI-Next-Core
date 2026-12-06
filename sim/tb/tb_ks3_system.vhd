@@ -12,6 +12,12 @@
 -- every SNAP_FRAMES frames (sys_<n>.ppm), and the helper's Tiki control
 -- register and the drive sizes are reported when they change.
 --
+-- MENU_TEST: a scripted visit to the disk menu, starting at MENU_AT_MS:
+-- menu button, RETUR (choose an image for drive A, browser starts in the
+-- folder of A's image), RETUR on ".." (card root), down twice and RETUR (the
+-- third entry, the Disks folder), down and RETUR (its first image), BRYT
+-- (close). The menu's text window is printed after every step.
+--
 -- Exploratory, like tb_tiki100_core. Run with sim/run_tb_system.ps1.
 -- ============================================================================
 
@@ -28,7 +34,11 @@ entity tb_ks3_system is
     CARD_BLOCKS : natural := 32768;          -- 16 MB
     DUMP_FILE   : string  := "";             -- card image written here at the end
     RUN_MS      : natural := 1000;
-    SNAP_FRAMES : natural := 50
+    SNAP_FRAMES : natural := 50;
+    MENU_TEST   : boolean := false;
+    MENU_AT_MS  : natural := 2000;
+    HELP_TRACE_MS : natural := 0;
+    HOLD_KEY    : natural := 127     -- Tiki key held from the start (127 = none)
   );
 end entity;
 
@@ -49,6 +59,13 @@ architecture sim of tb_ks3_system is
   signal dbg_char : std_logic_vector(7 downto 0);
   signal dump     : std_logic := '0';
   signal nreads, nwrites : natural;
+
+  signal keys     : std_logic_vector(95 downto 0) := (others => '0');
+  signal menu_btn : std_logic := '0';
+  signal osd_we, osd_show : std_logic;
+  signal osd_addr : std_logic_vector(10 downto 0);
+  signal osd_data : std_logic_vector(7 downto 0);
+  signal print_osd : boolean := false;
 begin
 
   clk <= not clk after 25 ns when running else '0';   -- 20 MHz
@@ -56,7 +73,7 @@ begin
   dut : entity work.ks3_tiki_system
     port map (
       clk => clk, reset => reset, btn_reset => '0',
-      keys => (others => '0'),
+      keys => keys,
       rgb => rgb, de => de, hsync_n => hsync_n, vsync_n => vsync_n,
       ext_clk => '0', ext_addr => (others => '0'), ext_q => open,
       pal_out => open, mode_out => open, scroll_out => open,
@@ -65,7 +82,86 @@ begin
       ram_ub_n => ram_ub_n,
       sd_cs0_n => sd_cs0_n, sd_cs1_n => sd_cs1_n, sd_sck => sd_sck,
       sd_mosi => sd_mosi, sd_miso => sd_miso,
-      fd_busy => open, dbg_wr => dbg_wr, dbg_char => dbg_char);
+      fd_busy => open, dbg_wr => dbg_wr, dbg_char => dbg_char,
+      menu_btn => menu_btn, osd_we => osd_we, osd_addr => osd_addr,
+      osd_data => osd_data, osd_show => osd_show);
+
+  -- scripted menu visit (MENU_TEST)
+  menu_script : process
+    constant K_RETUR : natural := 0 * 8 + 3;
+    constant K_BRYT  : natural := 0 * 8 + 2;
+    constant K_DOWN  : natural := 8 * 8 + 7;
+
+    procedure tap(k : natural; name : string) is
+    begin
+      report "menu test: " & name severity note;
+      keys(k) <= '1';
+      wait for 60 ms;
+      keys(k) <= '0';
+      wait for 400 ms;
+      wait until rising_edge(clk);
+      print_osd <= true;                       -- one clock: printed once
+      wait until rising_edge(clk);
+      print_osd <= false;
+    end procedure;
+  begin
+    if HOLD_KEY < 96 then
+      keys(HOLD_KEY mod 96) <= '1';
+    end if;
+    if not MENU_TEST then
+      wait;
+    end if;
+    wait for MENU_AT_MS * 1 ms;
+    report "menu test: menu button" severity note;
+    menu_btn <= '1';
+    wait for 100 ms;
+    menu_btn <= '0';
+    wait for 300 ms;
+    wait until rising_edge(clk); print_osd <= true; wait until rising_edge(clk); print_osd <= false;
+    tap(K_RETUR, "RETUR (choose an image for drive A)");
+    tap(K_RETUR, "RETUR on .. (card root)");
+    tap(K_DOWN,  "down");
+    tap(K_DOWN,  "down");
+    tap(K_RETUR, "RETUR (open the third entry)");
+    tap(K_DOWN,  "down");
+    tap(K_RETUR, "RETUR (choose the image)");
+    wait for 1000 ms;                          -- loading
+    wait until rising_edge(clk); print_osd <= true; wait until rising_edge(clk); print_osd <= false;
+    tap(K_BRYT,  "BRYT (close the menu)");
+    wait;
+  end process;
+
+  -- keep a copy of the menu's text buffer, print it on request
+  osd_copy : process
+    type text_t is array (0 to 2047) of character;
+    variable txt : text_t := (others => ' ');
+    type inv_t is array (0 to 2047) of boolean;
+    variable inv : inv_t := (others => false);
+    variable bar : boolean;
+    variable l   : line;
+    variable c   : natural;
+  begin
+    wait until rising_edge(clk) and (osd_we = '1' or print_osd);
+    if osd_we = '1' then
+      c := to_integer(unsigned(osd_data(6 downto 0)));
+      if c < 32 then c := character'pos('#'); end if;   -- ae oe aa: shown as #
+      txt(to_integer(unsigned(osd_addr))) := character'val(c);
+      inv(to_integer(unsigned(osd_addr))) := osd_data(7) = '1';
+    end if;
+    if print_osd then
+      report "menu window (shown = " & std_logic'image(osd_show) & "):" severity note;
+      for r in 0 to 23 loop
+        bar := inv(r * 64 + 10);               -- a highlighted (inverted) row
+        if bar then write(l, string'(" >|")); else write(l, string'("  |")); end if;
+        for col in 0 to 47 loop
+          write(l, txt(r * 64 + col));
+        end loop;
+        write(l, string'("|"));
+        report l.all severity note;
+        deallocate(l);
+      end loop;
+    end if;
+  end process;
 
   sram : entity work.sram_model
     generic map (FILE0 => ROM_FILE, ADDR0 => 0, FILE1 => HELP_FILE, ADDR1 => 16#4000#)
@@ -102,14 +198,31 @@ begin
     if dbg_char = x"0A" then
       report "helper: " & l.all severity note;
       deallocate(l);
+    elsif unsigned(dbg_char) < 32 or unsigned(dbg_char) > 126 then
+      write(l, "<" & to_hstring(dbg_char) & ">");
     else
       write(l, character'val(to_integer(unsigned(dbg_char))));
     end if;
   end process;
 
+  -- the helper's program counter, every HELP_TRACE_MS (0 = off)
+  help_trace : process
+    alias pc is << signal .tb_ks3_system.dut.helper.cpu.u0.PC : unsigned(15 downto 0) >>;
+    alias sp is << signal .tb_ks3_system.dut.helper.cpu.u0.SP : unsigned(15 downto 0) >>;
+  begin
+    if HELP_TRACE_MS = 0 then
+      wait;
+    end if;
+    loop
+      wait for HELP_TRACE_MS * 1 ms;
+      report "helper PC " & to_hstring(pc) & " SP " & to_hstring(sp) &
+             ", SD reads " & integer'image(nreads) severity note;
+    end loop;
+  end process;
+
   -- the helper's Tiki control and drive sizes
   watch : process
-    alias ctrl is << signal .tb_ks3_system.dut.helper.ctrl : std_logic_vector(1 downto 0) >>;
+    alias ctrl is << signal .tb_ks3_system.dut.helper.ctrl : std_logic_vector(2 downto 0) >>;
     alias sz_a is << signal .tb_ks3_system.dut.size_a : std_logic_vector(19 downto 0) >>;
     alias sz_b is << signal .tb_ks3_system.dut.size_b : std_logic_vector(19 downto 0) >>;
   begin

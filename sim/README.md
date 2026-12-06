@@ -69,16 +69,26 @@ Self-checking, takes a few seconds. Wired as in the Tiki (TRG0/TRG1 every CTC cl
 
 **Result (6 December 2026):** all 20 checks pass.
 
+## `tb_osd_text` – the menu's text window
+
+```powershell
+./sim/run_tb_osd.ps1
+```
+
+Self-checking, under a second. A small video timing (80 × 50 pixels, a picture that differs in every pixel) and a 3 × 2 character window with 'A', 'b', an inverted '#', æ, a space and Å. Every output pixel of a frame is compared with a model built from the same font ROM: inside the window foreground/background by the font at 2×, outside the picture unchanged; hsync/de/vsync come out with the same 4-clock delay. Then the window is switched off and the whole frame must equal the picture.
+
+**Result (6 December 2026):** all 4,000 pixels right with the window on (1,536 inside it) and off; also as Vivado's netlist (`run_netlist.ps1 -All`). **The testbench itself has been tested:** ignoring the inverse bit and dropping the 2× horizontal scaling are each reported.
+
 ## `run_netlist.ps1` – test what Vivado builds
 
 ```powershell
-./sim/run_netlist.ps1 -Keyboards
+./sim/run_netlist.ps1 -All
 ./sim/run_netlist.ps1 -Entity <entity> -Source <file> -Other <files the tb needs> -Tb <testbench>
 ```
 
 Synthesizes one entity on its own with Vivado, writes Vivado's netlist of it as VHDL (`write_vhdl -mode funcsim`), and runs an existing self-checking testbench against the netlist with Vivado's simulator (xsim). This catches places where Vivado builds something different from what the VHDL means.
 
-**Result (6 December 2026):** it found a real fault. Vivado 2026.1 built the first `ks3_tiki_keymap` with Tiki Z and '.' always pressed (on the board: Z and '.' did nothing), while the source passed `tb_ks3_keyboard`. After a plainer rewrite both keyboard maps pass as netlists.
+**Result (6 December 2026):** it found a real fault. Vivado 2026.1 built the first `ks3_tiki_keymap` with Tiki Z and '.' always pressed (on the board: Z and '.' did nothing), while the source passed `tb_ks3_keyboard`. After a plainer rewrite both keyboard maps pass as netlists. `-All` runs the two keyboard maps and `osd_text` (synthesized with the testbench's small window, `-SynthGenerics`; the testbench then binds the netlist without generics, `-TbGenerics NETLIST=true`).
 
 ## `tb_ks3_system` – the whole KS3 system with an SD card
 
@@ -97,6 +107,13 @@ Synthesizes one entity on its own with Vivado, writes Vivado's netlist of it as 
 ```powershell
 python tools/mkwritetest.py sim/out/wtest.dsk --expect sim/out/wtest_expect.dsk
 ./sim/run_tb_system.ps1 -DiskA sim/out/wtest.dsk -RunMs 7000 -SnapFrames 100000 -Dump
+```
+
+**Disk menu (6 December 2026):** `-MenuTest` presses the menu button and keys from the testbench and prints the menu's text window after every step (`>` marks a highlighted row). Script: open the menu, RETUR (browser in `0:/TIKI100`), RETUR on `..` (card root), down twice, RETUR (`Disks`), down, RETUR (`T200 test.dsk`), BRYT. Result: every screen as intended, drive A changed to the 200K image ("Loading ...", 204800 bytes), the menu closed and the Tiki resumed; `machines/tiki100/TIKI100.CFG` on the card holds `A=0:/Disks/T200 test.dsk`. `-Generics '-gHELP_TRACE_MS=100'` reports the helper's program counter (found a slow-SPI fault this way).
+
+```powershell
+./sim/run_tb_system.ps1 -DiskA <tiko.dsk> -RunMs 8000 -SnapFrames 100000 -Dump -MenuTest `
+    -Extra 'Disks/T200 test.dsk=<t200.dsk>', 'machines/tiki100/core.cfg=<core.cfg>'
 ```
 
 ## `tb_sd_spi` – SPI master and SD card model

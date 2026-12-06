@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (C) 2026 Tommy Ovesen
+ *
+ * disk.c - disk images for the Tiki's drives A and B.
+ *
+ * An image is copied from its file into the drive's SRAM area (drive A at
+ * 1M, B at 2M), where the Tiki's floppy controller reads and writes it.
+ * Every byte the FDC writes marks its 512-byte block in the dirty bitmap
+ * (hardware); disk_write_back() copies the marked blocks back into the file.
+ *
+ * Settings: machines/tiki100/TIKI100.CFG on the first card that has one
+ * (else card 0), lines "A=<path>" and "B=<path>". Read at start-up, written
+ * when an image is changed. Without settings: TIKI100/A.DSK and B.DSK.
+ * Paths are always "<card>:/folder/file" (0: = card 0, 1: = card 1).
+ */
+#include <string.h>
+#include "disk.h"
+#include "hw.h"
+#include "ff.h"
+
+#define CFG_NAME "/machines/tiki100/TIKI100.CFG"
+
+uint32_t dsize[2];
+char     dpath[2][PATH_LEN];
+uint8_t  dwp[2];
+uint8_t  dro[2];
+uint8_t  card_ok[2];
+uint8_t  cfg_card;
+
+static FATFS fs[2];
+static FIL   file[2];
+static char  cfg_buf[2 * PATH_LEN + 8];
+
+uint8_t size_ok(uint32_t size)
+{
+    return size == 92160UL || size == 204800UL || size == 368640UL ||
+           size == 409600UL || size == 819200UL;
+}
+
+static uint8_t first_page(uint8_t drive)
+{
+    return drive ? PAGE_B : PAGE_A;
+}
+
+/* tell the FDC about the drive (size 0 = no disk) */
+static void set_drive(uint8_t drive, uint32_t size, uint8_t wp)
+{
+    if (drive == 0) {
+        DRV_A_SZ0 = 0;
+        DRV_A_SZ1 = (uint8_t)(size >> 8);
+        DRV_A_SZ2 = (uint8_t)(size >> 16);
+        DRV_A_WP  = wp;
+        DRV_A_SZ0 = (uint8_t)size;
+    } else {
+        DRV_B_SZ0 = 0;
+        DRV_B_SZ1 = (uint8_t)(size >> 8);
+        DRV_B_SZ2 = (uint8_t)(size >> 16);
+        DRV_B_WP  = wp;
+        DRV_B_SZ0 = (uint8_t)size;
+    }
+}
+
+/* empty one drive's part of the dirty bitmap */
+static void dirty_clear(uint8_t drive)
+{
+    uint16_t i;
+    DIRTY_LO = 0;
+    DIRTY_HI = drive;
+    for (i = 0; i < 256; i++)
+        (void)DIRTY_DATA;
+}
+
+uint8_t disk_insert(uint8_t drive, const char *path)
+{
+    FIL *f = &file[drive];
+    uint32_t size, left;
+    uint8_t page, ro = 0;
+    UINT n, br;
+
+    disk_eject(drive);
+    dbg_puts(path);
+    if (f_open(f, path, FA_READ | FA_WRITE) != FR_OK) {
+        if (f_open(f, path, FA_READ) != FR_OK) {
+            dbg_puts(": not found\n");
+            return 1;
+        }
+        ro = 1;                         /* read-only file */
+    }
+    size = f_size(f);
+    if (!size_ok(size)) {
+        dbg_puts(": wrong size\n");
+        f_close(f);
+        return 2;
+    }
+    page = first_page(drive);
+    for (left = size; left; left -= n) {
+        n = left > 16384 ? 16384 : (UINT)left;
+        BANK = page++;
+        if (f_read(f, WINDOW, n, &br) != FR_OK || br != n) {
+            dbg_puts(": read error\n");
+            f_close(f);
+            return 3;
+        }
+    }
+    dirty_clear(drive);
+    dsize[drive] = size;
+    dro[drive] = ro;
+    dwp[drive] = ro;
+    strncpy(dpath[drive], path, PATH_LEN - 1);
+    dpath[drive][PATH_LEN - 1] = 0;
+    set_drive(drive, size, ro);
+    dbg_puts(": ");
+    dbg_hex(size, 6);
+    dbg_puts(ro ? " bytes, read-only\n" : " bytes\n");
+    return 0;
+}
+
+void disk_eject(uint8_t drive)
+{
+    if (dsize[drive]) {
+        disk_write_back(drive);
+        f_close(&file[drive]);
+    }
+    set_drive(drive, 0, 0);
+    dsize[drive] = 0;
+    dwp[drive] = 0;
+    dro[drive] = 0;
+    dpath[drive][0] = 0;
+}
+
+void disk_set_wp(uint8_t drive, uint8_t wp)
+{
+    if (!dsize[drive])
+        return;
+    dwp[drive] = wp || dro[drive];
+    set_drive(drive, dsize[drive], dwp[drive]);
+}
+
+/* write one 512-byte block of a drive's image from the SRAM to its file */
+static uint8_t write_block(uint8_t drive, uint16_t block)
+{
+    FIL *f = &file[drive];
+    UINT bw;
+    BANK = first_page(drive) + (uint8_t)(block >> 5);
+    if (f_lseek(f, (FSIZE_t)block * 512) != FR_OK)
+        return 1;
+    if (f_write(f, WINDOW + (block & 31) * 512, 512, &bw) != FR_OK || bw != 512)
+        return 2;
+    return 0;
+}
+
+uint16_t disk_write_back(uint8_t drive)
+{
+    uint16_t blocks = (uint16_t)(dsize[drive] / 512);
+    uint16_t nbytes = (blocks + 7) / 8;
+    uint16_t i, n = 0, block;
+    uint8_t bits, b;
+
+    if (!dsize[drive] || dro[drive])
+        return 0;
+    DIRTY_LO = 0;
+    DIRTY_HI = drive;                   /* drive B: bytes 256-511 */
+    for (i = 0; i < nbytes; i++) {
+        bits = DIRTY_DATA;              /* read and clear, index + 1 */
+        if (!bits)
+            continue;
+        for (b = 0; b < 8; b++) {
+            if (bits & (1 << b)) {
+                block = i * 8 + b;
+                if (block < blocks && write_block(drive, block) == 0)
+                    n++;
+            }
+        }
+    }
+    if (n)
+        f_sync(&file[drive]);
+    return n;
+}
+
+/* settings file: "A=<path>\nB=<path>\n" */
+static void cfg_path(char *p, uint8_t card)
+{
+    p[0] = '0' + card;
+    p[1] = ':';
+    strcpy(p + 2, CFG_NAME);
+}
+
+static uint8_t settings_load(void)
+{
+    FIL f;
+    UINT br;
+    char name[40], *p, *line;
+    uint8_t card, d;
+
+    for (card = 0; card < 2; card++) {
+        if (!card_ok[card])
+            continue;
+        cfg_path(name, card);
+        if (f_open(&f, name, FA_READ) != FR_OK)
+            continue;
+        f_read(&f, cfg_buf, sizeof(cfg_buf) - 1, &br);
+        f_close(&f);
+        cfg_buf[br] = 0;
+        cfg_card = card;
+        for (line = cfg_buf; *line; line = p) {
+            p = line;
+            while (*p && *p != '\n' && *p != '\r')
+                p++;
+            if (*p)
+                *p++ = 0;
+            if ((line[0] == 'A' || line[0] == 'B') && line[1] == '=' && line[2]) {
+                d = line[0] - 'A';
+                disk_insert(d, line + 2);
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+void settings_save(void)
+{
+    FIL f;
+    UINT bw;
+    char name[40];
+    uint8_t d;
+
+    if (!card_ok[cfg_card])
+        return;
+    cfg_buf[0] = 0;
+    for (d = 0; d < 2; d++) {
+        strcat(cfg_buf, d ? "B=" : "A=");
+        strcat(cfg_buf, dpath[d]);
+        strcat(cfg_buf, "\n");
+    }
+    cfg_path(name, cfg_card);
+    if (f_open(&f, name, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) {
+        f_write(&f, cfg_buf, strlen(cfg_buf), &bw);
+        f_close(&f);
+        dbg_puts("settings saved\n");
+    } else {
+        dbg_puts("settings not saved\n");
+    }
+}
+
+void disk_start(void)
+{
+    char vol[3] = "0:";
+    char path[24];
+    uint8_t card, d;
+
+    for (card = 0; card < 2; card++) {
+        vol[0] = '0' + card;
+        card_ok[card] = f_mount(&fs[card], vol, 1) == FR_OK;
+        dbg_puts("card ");
+        DEBUG_OUT = vol[0];
+        dbg_puts(card_ok[card] ? ": FAT\n" : ": none\n");
+    }
+    cfg_card = card_ok[0] ? 0 : 1;
+    if (!card_ok[0] && !card_ok[1])
+        return;
+    if (!settings_load()) {
+        for (d = 0; d < 2; d++) {
+            path[0] = '0' + cfg_card;
+            strcpy(path + 1, d ? ":/TIKI100/B.DSK" : ":/TIKI100/A.DSK");
+            disk_insert(d, path);
+        }
+    }
+}

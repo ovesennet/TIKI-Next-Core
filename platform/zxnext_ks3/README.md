@@ -87,13 +87,14 @@ Expected on the screen: black for approx. 2 seconds (RAM test, ROM checksum and 
 
 Not mapped: the numeric keypad, and Spectrum symbols the Tiki keyboard does not have (its Norwegian layout has æ ø å instead of `[ \ ] { | }`). The table is a constant in `ks3_tiki_keymap.vhd` and easy to change. Simulated with `sim/run_tb_keyboard.ps1`; works on the board (6 December 2026).
 
-### Floppy disks (first version)
+### Floppy disks and the disk menu
 
 The helper CPU (`rtl/ks3_helper.vhd`, program `TIKIHELP.BIN` from `firmware/`) reads disk images from the SD card when the core starts:
 
 1. Copy `core3.bit`, `core.cfg` (it now has `resource=TIKIHELP.BIN,1`), `TIKIHELP.BIN` and your `TIKI203W.ROM` to `c:/machines/tiki100/`.
-2. Make a folder `TIKI100` in the root of the SD card and put the image for drive A there as `A.DSK` (for example a copy of `tiko_kjerne_v4.01.dsk`), and optionally drive B as `B.DSK`. Sizes: 90K, 200K, 360K, 400K or 800K.
-3. Start the core. The helper looks on card 0 first, then card 1. While it copies the images (about 1 s per 400K) the Tiki is held in reset; then it boots from drive A.
+2. Put your `.dsk` images anywhere on either SD card (sizes 90K, 200K, 360K, 400K or 800K).
+3. Start the core. The first time, with no settings file yet, it looks for `TIKI100/A.DSK` and `TIKI100/B.DSK`. While it copies the images (about 1 s per 400K) the Tiki is held in reset; then it boots from drive A.
+4. **Disk menu:** press either side button of the Next (or F12 on a PS/2 keyboard). The Tiki pauses and a window shows drives A and B. Cursor up/down to move, RETUR to choose, BRYT (BREAK, or Esc on PS/2) to go back or close. "Choose an image" opens a file browser over both cards (`0:` and `1:`), with folders and the `.dsk` files of the five sizes; `..` goes up. There are also eject, write protect on/off and reset the Tiki. The images chosen are saved in `machines/tiki100/TIKI100.CFG` and inserted again at the next start. **Tried on the board (6 December 2026):** the menu opened with the side button; images were chosen for both drives, ejected, the menu closed and the Tiki was reset from it.
 
 **Writing back (firmware version 2):** what the Tiki writes to a disk is written into the `.dsk` file on the card 1 second after its last disk write. Wait a couple of seconds after the Tiki has finished writing before switching off, as with a real disk. Make the image file read-only (on the PC) to mount it write-protected. Keep copies of images you care about. **Tried on the board (6 December 2026):** files created, renamed and deleted in TIKO were still there after switching off and on.
 

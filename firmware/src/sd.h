@@ -10,7 +10,7 @@
 
 /* card 0 or 1; returns 0 when the card is ready */
 uint8_t sd_init(uint8_t card);
-uint8_t sd_read(uint32_t lba, uint8_t *buf);
-uint8_t sd_write(uint32_t lba, const uint8_t *buf);
+uint8_t sd_read(uint8_t card, uint32_t lba, uint8_t *buf);
+uint8_t sd_write(uint8_t card, uint32_t lba, const uint8_t *buf);
 
 #endif

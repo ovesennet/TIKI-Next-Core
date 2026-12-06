@@ -52,6 +52,8 @@ switch -- $top {
     lappend sources [file join $root rtl tiki tiki_ps2_keymap.vhd]
     lappend sources [file join $root rtl tiki tiki_fdc.vhd]
     lappend sources [file join $root rtl common spi_master.vhd]
+    lappend sources [file join $root rtl common osd_font_pkg.vhd]
+    lappend sources [file join $root rtl common osd_text.vhd]
     foreach f {tiki_memdec tiki_video tiki_video_hd tiki100_core} {
       lappend sources [file join $root rtl tiki $f.vhd]
     }

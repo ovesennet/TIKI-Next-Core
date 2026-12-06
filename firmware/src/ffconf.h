@@ -1,6 +1,6 @@
 /* Tiki-100 helper firmware: FatFs R0.16 source/ffconf.h (FatFs licence, see
    ../third_party/fatfs/LICENSE.txt), changed: FF_FS_MINIMIZE 1, FF_CODE_PAGE
-   437, FF_USE_LFN 1, FF_FS_TINY 1, FF_FS_NORTC 1. */
+   437, FF_USE_LFN 1, FF_FS_TINY 1, FF_FS_NORTC 1, FF_VOLUMES 2. */
 /*---------------------------------------------------------------------------/
 /  Configurations of FatFs Module
 /---------------------------------------------------------------------------*/
@@ -181,7 +181,7 @@
 / Drive/Volume Configurations
 /---------------------------------------------------------------------------*/
 
-#define FF_VOLUMES		1
+#define FF_VOLUMES		2
 /* Number of volumes (logical drives) to be used. (1-10) */
 
 
