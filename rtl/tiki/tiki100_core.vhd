@@ -15,10 +15,15 @@
 --     the 2 MHz clock, TRG2 = ZC/TO0, TRG3 = ZC/TO2. It is the interrupt
 --     source (mode 2 vectors); the monitor reads the keyboard in its
 --     interrupt routine, so without it no key is ever seen.
+--   * FD1767 floppy controller and two drives (I/O 10-13, tiki_fdc) at sector
+--     level. The disk images are in an external memory (fd_mem_* port); the
+--     platform says where each image is and how big it is (fd_size*, 0 = no
+--     disk). System register: bits 1-0 drive select, bit 4 single density,
+--     bit 6 motor.
 --
 -- Not implemented yet (reads return FF, writes are ignored):
---   DART (04-07), PIO (08-0B), FDC (10-13), the extra M1 wait state and the
---   VIWT wait states for graphics access.
+--   DART (04-07), PIO (08-0B), the extra M1 wait state and the VIWT wait
+--   states for graphics access.
 --
 -- All writes are level-sensitive while WR_n is low, which is harmless for
 -- RAM and registers and avoids depending on exactly when the T80 drives its
@@ -64,6 +69,22 @@ entity tiki100_core is
     pal_out    : out std_logic_vector(127 downto 0);
     mode_out   : out std_logic_vector(7 downto 0);
     scroll_out : out std_logic_vector(7 downto 0);
+
+    -- Floppy disk images (see tiki_fdc). fd_size* = image size in bytes,
+    -- 0 = no disk; fd_base* = where the image starts in the image memory.
+    fd_size0    : in  std_logic_vector(19 downto 0) := (others => '0');
+    fd_size1    : in  std_logic_vector(19 downto 0) := (others => '0');
+    fd_base0    : in  std_logic_vector(20 downto 0) := (others => '0');
+    fd_base1    : in  std_logic_vector(20 downto 0) := (others => '0');
+    fd_wprot    : in  std_logic_vector(1 downto 0)  := "00";
+    -- Image memory: rd/wr are held until ack
+    fd_mem_addr : out std_logic_vector(20 downto 0);
+    fd_mem_rd   : out std_logic;
+    fd_mem_wr   : out std_logic;
+    fd_mem_dout : out std_logic_vector(7 downto 0);
+    fd_mem_din  : in  std_logic_vector(7 downto 0) := (others => '0');
+    fd_mem_ack  : in  std_logic := '0';
+    fd_busy     : out std_logic;                      -- for a drive lamp
 
     -- Lamps on the keyboard (1 = lit)
     led_grafikk : out std_logic;
@@ -137,6 +158,13 @@ architecture rtl of tiki100_core is
   signal fetch_data  : std_logic_vector(7 downto 0) := (others => '0');
   signal fetch_end   : std_logic;
 
+  -- FDC
+  signal rd_addr     : std_logic_vector(7 downto 0) := (others => '0');
+  signal fdc_wr      : std_logic;
+  signal fdc_rd      : std_logic;
+  signal fdc_addr    : std_logic_vector(1 downto 0);
+  signal fdc_dout    : std_logic_vector(7 downto 0);
+
 begin
 
   reset_n <= not reset;
@@ -195,6 +223,9 @@ begin
         wr_data <= cpu_do;
         wr_addr <= cpu_a(7 downto 0);
       end if;
+      if io_rd = '1' then
+        rd_addr <= cpu_a(7 downto 0);
+      end if;
       -- opcode fetches, for RETI
       fetch_act_d <= fetch_act;
       if fetch_act = '1' then
@@ -226,6 +257,43 @@ begin
       fetch_d => fetch_data,
       trg     => ctc_zc(2) & ctc_zc(0) & "11",
       zc      => ctc_zc
+    );
+
+  ---------------------------------------------------------------------------
+  -- Floppy controller (10-13). Each register access is passed on once, at
+  -- the end of the I/O cycle.
+  ---------------------------------------------------------------------------
+
+  fdc_wr   <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 2) = "100" else '0';
+  fdc_rd   <= '1' when io_rd_d = '1' and io_rd = '0' and rd_addr(4 downto 2) = "100" else '0';
+  fdc_addr <= wr_addr(1 downto 0) when fdc_wr = '1' else
+              rd_addr(1 downto 0) when fdc_rd = '1' else
+              cpu_a(1 downto 0);
+
+  fdc : entity work.tiki_fdc
+    port map (
+      clk      => clk,
+      reset    => reset,
+      addr     => fdc_addr,
+      wr       => fdc_wr,
+      rd       => fdc_rd,
+      din      => wr_data,
+      dout     => fdc_dout,
+      sel      => sysreg(1 downto 0),
+      motor    => sysreg(6),
+      sden     => sysreg(4),
+      size0    => fd_size0,
+      size1    => fd_size1,
+      base0    => fd_base0,
+      base1    => fd_base1,
+      wprot    => fd_wprot,
+      mem_addr => fd_mem_addr,
+      mem_rd   => fd_mem_rd,
+      mem_wr   => fd_mem_wr,
+      mem_dout => fd_mem_dout,
+      mem_din  => fd_mem_din,
+      mem_ack  => fd_mem_ack,
+      busy_out => fd_busy
     );
 
   ---------------------------------------------------------------------------
@@ -375,6 +443,8 @@ begin
       case io_dev is
         when "110" =>
           cpu_di <= ctc_dout;
+        when "100" =>
+          cpu_di <= fdc_dout;
         when "000" =>
           cpu_di <= key_data;
         when "101" =>

@@ -2,6 +2,8 @@
 
 Testbenches run with [GHDL](https://github.com/ghdl/ghdl) 6.x (`ghdl-mcode-*-ucrt64.zip` on Windows). All testbenches use VHDL-2008.
 
+The whole-machine boot (`run_tb_core.ps1`) uses [NVC](https://github.com/nickg/nvc) when it is installed, because it is much faster there: 200 ms of machine time took 23 s with NVC 1.23.1 and 174 s with GHDL 6.1 (mcode), so about 2 minutes per simulated second instead of 15. Install: unpack the official `nvc-<version>.msi` per user with `msiexec /a nvc-<version>.msi /qn TARGETDIR=%LOCALAPPDATA%\Programs\nvc`; the script then finds `nvc.exe` by itself (or set `$env:NVC`). `-Sim ghdl` forces GHDL. The small self-checking testbenches gain less (about 1.4 times for `tb_tiki_fdc`) and still use GHDL.
+
 ```
 tb/       Testbenches
 out/      Results (.ppm/.png, GHDL libraries). Ignored by git
@@ -19,9 +21,9 @@ Needs `roms/tikirom-2.03w.u10`. The testbench loads the ROM through the core's R
 - `sim/out/tiki_boot_<n>.ppm/.png`: the screen every `SnapFrames` frames (25 frames = 0.5 s)
 - a trace of every system register write and the program counter (via a VHDL-2008 external name into the T80) every `TRACE_MS` ms
 
-Other generics (pass them to `ghdl -r` as `-g<name>=<value>`): `TRACE_IO` = true reports every I/O write (`OUT (aa), dd`); `KEY` (Tiki key number col × 8 + bit, 127 = none), `KEY_AT_MS` and `KEY_MS` press one key; the number of keyboard reads is reported every `TRACE_MS` ms.
+`-Disk0 <image.dsk>` puts a disk image in drive 0 (generic `DISK0`); FDC command writes are then reported. Extra generics go in `-Generics '-gTRACE_MS=500', ...`. Other generics: `TRACE_IO` = true reports every I/O write (`OUT (aa), dd`); `KEY` (Tiki key number col × 8 + bit, 127 = none), `KEY_AT_MS` and `KEY_MS` press one key; the number of keyboard reads is reported every `TRACE_MS` ms.
 
-This is an exploratory testbench, not a pass/fail test. Speed: approx. 26 seconds per 40 ms of machine time, so a 2.5 s boot takes approx. 25–30 minutes. T80 needs the GHDL options `-frelaxed -fsynopsys`.
+This is an exploratory testbench, not a pass/fail test. Speed: about 2 minutes per second of machine time with NVC, about 15 minutes with GHDL. T80 needs `-frelaxed -fsynopsys` in GHDL and `--relaxed` in NVC. Testbench processes should wait for events, not wake on every clock: two such processes made GHDL about twice as slow.
 
 What the monitor does at power-on (v2.03 W):
 
@@ -43,6 +45,10 @@ What the monitor does at power-on (v2.03 W):
 
 The next step is a minimal FDC so the monitor can report "no disk" and show the boot prompt.
 
+**Boot from a floppy image (6 December 2026):** with `-Disk0 tiko_kjerne_v4.01.dsk` (a 400K TIKO system disk, not in the repository) the monitor reads the boot sectors at about 3 s, TIKO loads, and its menu is on screen after about 7 s of machine time (15 s run with NVC: about 30 minutes):
+
+![TIKO booted from a disk image in simulation](../docs/images/tiko-boot-simulation.png)
+
 ## `tb_tiki_video_hd` – the picture for HDMI/VGA
 
 ```powershell
@@ -62,6 +68,16 @@ Self-checking. `tiki_video` (20 MHz, with the external read port) holds graphics
 Self-checking, takes a few seconds. Wired as in the Tiki (TRG0/TRG1 every CTC clock, TRG2 = ZC0, TRG3 = ZC2). 20 checks: timer period with prescaler 16 and 256, reading the counter, counter mode chained from channel 0, interrupt vectors, an interrupt held back while its channel is in service and released by RETI, channel 0 before channel 2, disabling interrupts, software reset, timer start on a trigger.
 
 **Result (6 December 2026):** all 20 checks pass.
+
+## `tb_tiki_fdc` – the floppy controller
+
+```powershell
+./sim/run_tb_fdc.ps1
+```
+
+Self-checking, about 20 seconds. Image memory of 1 MB with a byte pattern that differs in every sector: drive 0 holds a 400K image, drive 1 a 90K single-density image. Time runs 10 times faster than in the Tiki. Checks: not ready (no drive, motor off), restore, seek with and without verify, seek error past the last track, step / step in / step out, index pulses, read sector on both sides, multiple sectors ending in "record not found", sector out of range, wrong density, wrong track register, side 1 of a one-sided disk, read address (with CRC; the sector register gets the track number), write sector and read it back, write protect, force interrupt (busy and idle), separate head positions per drive, single-density 128-byte sectors, and write track (format) filling a track.
+
+**Result (6 December 2026):** all checks pass. **The testbench itself has been tested:** ignoring the side bit, a side-major image layout, no density check, no write protect and a multi-sector read that does not advance are each caught.
 
 ## `tb_ps2_keyboard` – the PS/2 keyboard
 

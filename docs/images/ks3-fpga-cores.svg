@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="1080" viewBox="0 0 1920 1080" font-family="Segoe UI, Arial, sans-serif">
+  <title>ZX Spectrum Next KS3: one FPGA, many machines</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5F5E5A" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="1920" height="1080" fill="#FFFFFF"/>
+
+  <text x="120" y="88" font-size="44" font-weight="600" fill="#2C2C2A">ZX Spectrum Next KS3: one FPGA, many machines</text>
+  <rect x="1250" y="58" width="28" height="28" rx="6" fill="#E1F5EE" stroke="#0F6E56" stroke-width="2"/>
+  <text x="1292" y="80" font-size="24" fill="#444441">The Next itself (default core)</text>
+  <rect x="1620" y="58" width="28" height="28" rx="6" fill="#EEEDFE" stroke="#534AB7" stroke-width="2"/>
+  <text x="1662" y="80" font-size="24" fill="#444441">Other cores</text>
+
+  <rect x="120" y="130" width="1680" height="230" rx="28" fill="#F1EFE8" stroke="#888780" stroke-width="2"/>
+  <text x="160" y="182" font-size="30" font-weight="600" fill="#2C2C2A">SD card: core files</text>
+
+  <rect x="150" y="215" width="300" height="115" rx="14" fill="#E1F5EE" stroke="#0F6E56" stroke-width="2.5"/>
+  <text x="300" y="262" text-anchor="middle" font-size="30" font-weight="600" fill="#085041">ZX Spectrum Next</text>
+  <text x="300" y="300" text-anchor="middle" font-size="22" fill="#0F6E56">Default, boots first</text>
+
+  <rect x="480" y="215" width="300" height="115" rx="14" fill="#EEEDFE" stroke="#534AB7" stroke-width="2"/>
+  <text x="630" y="262" text-anchor="middle" font-size="30" font-weight="600" fill="#3C3489">Sinclair QL</text>
+  <text x="630" y="300" text-anchor="middle" font-size="22" fill="#534AB7">68008, ZX8301/8302</text>
+
+  <rect x="810" y="215" width="300" height="115" rx="14" fill="#EEEDFE" stroke="#534AB7" stroke-width="2"/>
+  <text x="960" y="262" text-anchor="middle" font-size="30" font-weight="600" fill="#3C3489">Commodore 64</text>
+  <text x="960" y="300" text-anchor="middle" font-size="22" fill="#534AB7">6510, VIC-II, SID</text>
+
+  <rect x="1140" y="215" width="300" height="115" rx="14" fill="#EEEDFE" stroke="#534AB7" stroke-width="2"/>
+  <text x="1290" y="262" text-anchor="middle" font-size="30" font-weight="600" fill="#3C3489">Sam Coupé</text>
+  <text x="1290" y="300" text-anchor="middle" font-size="22" fill="#534AB7">Z80, ASIC</text>
+
+  <rect x="1470" y="215" width="300" height="115" rx="14" fill="#EEEDFE" stroke="#534AB7" stroke-width="2"/>
+  <text x="1620" y="262" text-anchor="middle" font-size="30" font-weight="600" fill="#3C3489">+ more</text>
+  <text x="1620" y="300" text-anchor="middle" font-size="22" fill="#534AB7">Community cores</text>
+
+  <line x1="560" y1="362" x2="560" y2="404" stroke="#5F5E5A" stroke-width="3" marker-end="url(#arrow)"/>
+  <rect x="360" y="410" width="400" height="110" rx="14" fill="#FFFFFF" stroke="#888780" stroke-width="2"/>
+  <text x="560" y="456" text-anchor="middle" font-size="30" font-weight="600" fill="#2C2C2A">Cores menu</text>
+  <text x="560" y="494" text-anchor="middle" font-size="22" fill="#5F5E5A">You pick a core</text>
+
+  <line x1="762" y1="465" x2="1152" y2="465" stroke="#5F5E5A" stroke-width="3" marker-end="url(#arrow)"/>
+  <rect x="1160" y="410" width="400" height="110" rx="14" fill="#FFFFFF" stroke="#888780" stroke-width="2"/>
+  <text x="1360" y="456" text-anchor="middle" font-size="30" font-weight="600" fill="#2C2C2A">SPI flash</text>
+  <text x="1360" y="494" text-anchor="middle" font-size="22" fill="#5F5E5A">Core written to a slot</text>
+
+  <line x1="1360" y1="522" x2="1360" y2="564" stroke="#5F5E5A" stroke-width="3" marker-end="url(#arrow)"/>
+  <rect x="120" y="570" width="1680" height="270" rx="28" fill="#F1EFE8" stroke="#888780" stroke-width="2"/>
+  <text x="160" y="622" font-size="32" font-weight="600" fill="#2C2C2A">FPGA: Xilinx Artix-7 XC7A35T</text>
+  <text x="160" y="660" font-size="24" fill="#5F5E5A">Runs one core at a time</text>
+
+  <rect x="560" y="690" width="800" height="120" rx="16" fill="#FFFFFF" stroke="#5F5E5A" stroke-width="2.5" stroke-dasharray="12 8"/>
+  <text x="960" y="740" text-anchor="middle" font-size="32" font-weight="600" fill="#2C2C2A">Active core</text>
+  <text x="960" y="782" text-anchor="middle" font-size="24" fill="#5F5E5A">The Next, QL, C64, Sam Coupé or another core</text>
+
+  <g stroke="#5F5E5A" stroke-width="3">
+    <line x1="315" y1="846" x2="315" y2="894" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <line x1="745" y1="846" x2="745" y2="894" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <line x1="1175" y1="846" x2="1175" y2="894" marker-end="url(#arrow)"/>
+    <line x1="1605" y1="846" x2="1605" y2="894" marker-end="url(#arrow)"/>
+  </g>
+
+  <rect x="120" y="900" width="390" height="110" rx="14" fill="#FFFFFF" stroke="#888780" stroke-width="2"/>
+  <text x="315" y="946" text-anchor="middle" font-size="30" font-weight="600" fill="#2C2C2A">SRAM</text>
+  <text x="315" y="984" text-anchor="middle" font-size="22" fill="#5F5E5A">Memory for the core</text>
+
+  <rect x="550" y="900" width="390" height="110" rx="14" fill="#FFFFFF" stroke="#888780" stroke-width="2"/>
+  <text x="745" y="946" text-anchor="middle" font-size="30" font-weight="600" fill="#2C2C2A">Keyboard</text>
+  <text x="745" y="984" text-anchor="middle" font-size="22" fill="#5F5E5A">Membrane, joysticks</text>
+
+  <rect x="980" y="900" width="390" height="110" rx="14" fill="#FFFFFF" stroke="#888780" stroke-width="2"/>
+  <text x="1175" y="946" text-anchor="middle" font-size="30" font-weight="600" fill="#2C2C2A">HDMI / VGA</text>
+  <text x="1175" y="984" text-anchor="middle" font-size="22" fill="#5F5E5A">Video out</text>
+
+  <rect x="1410" y="900" width="390" height="110" rx="14" fill="#FFFFFF" stroke="#888780" stroke-width="2"/>
+  <text x="1605" y="946" text-anchor="middle" font-size="30" font-weight="600" fill="#2C2C2A">Audio</text>
+  <text x="1605" y="984" text-anchor="middle" font-size="22" fill="#5F5E5A">Speaker, line out</text>
+</svg>

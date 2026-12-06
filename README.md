@@ -4,7 +4,7 @@ An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z
 
 The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
 
-> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard is built in too (not yet tried on the board). There is no sound or floppy yet. See [Progress](#progress).
+> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard is built in too (not yet tried on the board). There is no sound yet; the floppy controller boots TIKO in simulation but has no SD card access on the board yet. See [Progress](#progress).
 
 ![The Tiki-100 monitor booting in simulation](docs/images/first-boot-simulation.png)
 
@@ -35,14 +35,15 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | 🔶 | PS/2 keyboard | Positional mapping as in MAME, numeric keypad included; [key table](platform/zxnext_ks3/README.md#ps2-keyboard). Checked in simulation, not yet tried on the board |
 | ✅ | CTC and interrupts | Z80 CTC with mode 2 interrupts; the monitor's 62.5 Hz keyboard interrupt works on the board |
 | ⬜ | Sound (AY) | |
-| ⬜ | Floppy (disk images from SD card) | |
+| 🔶 | Floppy | FD1767 controller at sector level with disk images; boots TIKO in simulation |
+| ⬜ | Floppy (disk images from SD card) | Next step: the core's own SD card access, menu to pick images |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
 
 Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)
 
 ## Using it on the ZX Spectrum Next
 
-*The core boots to the monitor's floppy prompt. Keyboard and floppy are not done yet.*
+*The core boots to the monitor's floppy prompt. Floppy images on the board are not done yet.*
 
 1. Copy `core3.bit`, `core.cfg` and `core.nxi` (the picture in the cores menu) to `c:/machines/tiki100/` on the Next's SD card. The KS3 looks for the name `core3.bit`.
 2. Put the ROM file `tikirom-2.03w.u10` in the same folder, **renamed to `TIKI203W.ROM`**. The ROM is **not** included with the project. You must dump it from your own machine. See [roms/README.md](roms/README.md) for checksums.

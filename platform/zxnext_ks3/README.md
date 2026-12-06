@@ -53,6 +53,7 @@ Tested with Vivado 2026.1 and the free Basic Tier licence.
 - **Keyboard build (5 December 2026):** the Next keyboard mapped to the Tiki matrix. On the board no key had any effect, not even B at the floppy prompt. Cause: no CTC, so no interrupts, and the monitor reads the keyboard only in its 62.5 Hz CTC interrupt.
 - **CTC build (6 December 2026):** the Z80 CTC and mode 2 interrupts added. Timing met (WNS +6.4 ns, WHS +0.11 ns). **The keys work on the board (6 December 2026).**
 - **PS/2 build (6 December 2026):** a PS/2 keyboard as well, on both PS/2 pin pairs. Timing met (WNS +6.6 ns, WHS +0.06 ns), 2,795 LUTs, 1,838 flip-flops. Not yet tried on the board.
+- **VGA (6 December 2026):** the Tiki core works on an LCD VGA monitor (one used with a 486 PC): it accepts 1440 × 576 at 50 Hz and shows the picture correctly.
 
 Expected on the screen: black for approx. 2 seconds (RAM test, ROM checksum and the GRAFIKK lamp blinks, which the Next has no lamp for), then "=== TIKI 100 ===" and "Monitor - ver 2.03 W" at the top left of the picture, as in the boot simulation. With no floppy controller yet, nothing more happens.
 

@@ -8,6 +8,9 @@
 -- 2. Releases reset and lets the Z80 run for RUN_MS milliseconds of
 --    machine time, optionally pressing one key (generics KEY, KEY_AT_MS,
 --    KEY_MS). Generic TRACE_IO reports every I/O write.
+-- 4. Generic DISK0 names a disk image for drive 0 (empty = no disk). It is
+--    read into a model of the image memory before the run; FDC commands are
+--    reported (TRACE_FDC).
 -- 3. Every SNAP_FRAMES frames the visible picture is written to
 --    tiki_boot_<n>.ppm, and the CPU program counter is reported every
 --    TRACE_MS milliseconds. System register writes are always reported.
@@ -31,7 +34,10 @@ entity tb_tiki100_core is
     -- Press one Tiki key (col*8 + bit, 127 = none) from KEY_AT_MS for KEY_MS
     KEY         : natural := 127;
     KEY_AT_MS   : natural := 0;
-    KEY_MS      : natural := 100
+    KEY_MS      : natural := 100;
+    -- Disk image for drive 0 ("" = no disk) and FDC command trace
+    DISK0       : string  := "";
+    TRACE_FDC   : boolean := true
   );
 end entity;
 
@@ -54,6 +60,13 @@ architecture sim of tb_tiki100_core is
   signal hsync_n  : std_logic;
   signal vsync_n  : std_logic;
   signal sysreg   : std_logic_vector(7 downto 0);
+
+  signal fd_size0    : std_logic_vector(19 downto 0) := (others => '0');
+  signal fd_mem_addr : std_logic_vector(20 downto 0);
+  signal fd_mem_rd, fd_mem_wr : std_logic;
+  signal fd_mem_dout : std_logic_vector(7 downto 0);
+  signal fd_mem_din  : std_logic_vector(7 downto 0) := (others => '0');
+  signal fd_mem_ack  : std_logic := '0';
 
   function hex(v : std_logic_vector) return string is
     constant digits : string(1 to 16) := "0123456789ABCDEF";
@@ -100,6 +113,14 @@ begin
       de          => de,
       hsync_n     => hsync_n,
       vsync_n     => vsync_n,
+      fd_size0    => fd_size0,
+      fd_mem_addr => fd_mem_addr,
+      fd_mem_rd   => fd_mem_rd,
+      fd_mem_wr   => fd_mem_wr,
+      fd_mem_dout => fd_mem_dout,
+      fd_mem_din  => fd_mem_din,
+      fd_mem_ack  => fd_mem_ack,
+      fd_busy     => open,
       led_grafikk => open,
       led_lock    => open,
       sysreg_out  => sysreg
@@ -207,6 +228,67 @@ begin
         t_next := t_next + TRACE_MS * 1 ms;
       elsif io_dev = "000" then
         n := n + 1;
+      end if;
+    end loop;
+  end process;
+
+  -- Disk image memory: loaded from DISK0, answers after two clocks
+  disk_mem : process
+    type char_file is file of character;
+    file f       : char_file;
+    variable st  : file_open_status;
+    variable ch  : character;
+    type img_t is array (0 to 2**20 - 1) of natural range 0 to 255;
+    variable img : img_t := (others => 16#E5#);
+    variable n   : natural := 0;
+    variable a   : natural;
+  begin
+    if DISK0'length > 0 then
+      file_open(st, f, DISK0, read_mode);
+      assert st = open_ok report "Cannot open disk image " & DISK0 severity failure;
+      while not endfile(f) and n < 2**20 loop
+        read(f, ch);
+        img(n) := character'pos(ch);
+        n := n + 1;
+      end loop;
+      file_close(f);
+      fd_size0 <= std_logic_vector(to_unsigned(n, 20));
+      report "Disk 0: " & integer'image(n) & " bytes from " & DISK0 severity note;
+    end if;
+    -- event driven (not woken on every clock), to keep the simulation fast
+    loop
+      if fd_mem_rd /= '1' and fd_mem_wr /= '1' then
+        wait until fd_mem_rd = '1' or fd_mem_wr = '1';
+      end if;
+      wait until rising_edge(clk);
+      wait until rising_edge(clk);
+      a := to_integer(unsigned(fd_mem_addr)) mod 2**20;
+      if fd_mem_wr = '1' then
+        img(a) := to_integer(unsigned(fd_mem_dout));
+      else
+        fd_mem_din <= std_logic_vector(to_unsigned(img(a), 8));
+      end if;
+      fd_mem_ack <= '1';
+      wait until rising_edge(clk);
+      fd_mem_ack <= '0';
+      wait until rising_edge(clk);
+    end loop;
+  end process;
+
+  -- FDC commands and registers written (TRACE_FDC)
+  fdc_trace : process
+    alias fwr   is << signal .tb_tiki100_core.dut.fdc_wr   : std_logic >>;
+    alias faddr is << signal .tb_tiki100_core.dut.fdc_addr : std_logic_vector(1 downto 0) >>;
+    alias fdat  is << signal .tb_tiki100_core.dut.wr_data  : std_logic_vector(7 downto 0) >>;
+  begin
+    if not TRACE_FDC then
+      wait;
+    end if;
+    loop
+      wait until fwr = '1';
+      if faddr /= "11" then
+        report "FDC reg " & integer'image(to_integer(unsigned(faddr))) & " <= " & hex(fdat) &
+               "  (sysreg " & hex(sysreg) & ")" severity note;
       end if;
     end loop;
   end process;

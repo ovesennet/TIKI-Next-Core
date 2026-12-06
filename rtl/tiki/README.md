@@ -16,6 +16,7 @@ Conventions:
 | `tiki100_core.vhd` | Boots the v2.03 W monitor in simulation and shows the banner | The machine: T80, 64K RAM, 8K ROM, memory decoder, system register, I/O decoding, keyboard columns, AY register file (scroll only), video |
 | `tiki_memdec.vhd` | Table generated from the PROM dump | Memory decoder: bit-exact copy of PROM U4 as a 64 × 4 table |
 | `tiki_video.vhd` | Simulated, self-checking testbench | Graphics RAM, mode and colour registers, palette, pixel shifter and timing. Optional external read port for `tiki_video_hd` |
+| `tiki_fdc.vhd` | Self-checking testbench passes (`sim/run_tb_fdc.ps1`) | FD1767 floppy controller and two drives at sector level: all commands, data from disk images (plain sector dumps, 90K–800K) in an external memory through a byte port. See the plan, milestone 7 |
 | `tiki_ps2_keymap.vhd` | Self-checking testbench passes (`sim/run_tb_ps2.ps1`) | PS/2 scan codes (set 2, with `E0`/`F0`) → the Tiki key matrix, positional as in MAME; F7–F10 give HJELP, VTAB, keypad % and = |
 | `tiki_video_hd.vhd` | Simulated, self-checking testbench (`sim/run_tb_video_hd.ps1`) | The Tiki picture for HDMI/VGA (1440 × 576 or 1280 × 720, 50 Hz), drawn straight from graphics RAM |
 
@@ -29,7 +30,8 @@ Conventions:
 - **Keyboard:** `keys(col*8 + row)` = 1 when pressed, columns 0–11 = Y1–Y12 in MAME. Reading port 00–03 returns the current column (active low) and steps the 4-bit column counter. Writing resets it.
 - **External video (`EXT_VIDEO = true`):** passes the external graphics read port, the palette, the mode register and the scroll register out for `tiki_video_hd`.
 - **CTC and interrupts:** `rtl/common/z80_ctc.vhd` at I/O 18–1B, clocked at 2 MHz (every other CPU clock), wired as in MAME: TRG0/TRG1 = 2 MHz, TRG2 = ZC/TO0, TRG3 = ZC/TO2. Its INT goes to the T80, which runs in IM 2; during the acknowledge cycle (M1 + IORQ) the CTC's vector is on the bus. The monitor sets channel 3 to a 62.5 Hz timer interrupt and **reads the keyboard in that interrupt routine**, so without the CTC no key is ever seen. The DART and PIO (later in the daisy chain) are still missing.
-- **Not implemented yet:** DART, PIO, FDC, sound, the M1 wait state and the graphics access wait states.
+- **Floppy:** `tiki_fdc` at I/O 10–13, drive select / density / motor from the system register. The core's `fd_*` ports carry the image sizes and start addresses and the byte port to the image memory; `fd_size* = 0` means no disk.
+- **Not implemented yet:** DART, PIO, sound, the M1 wait state and the graphics access wait states.
 
 ### `tiki_video`
 
