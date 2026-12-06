@@ -17,7 +17,9 @@ Platform notes: [../../docs/research/zxnext-ks3.md](../../docs/research/zxnext-k
 | `rtl/ks3_vga_ddr.vhd` | VGA output. Each of the 4 pins per colour carries bits 3–0 on the rising edge and bits 7–4 on the falling edge (ODDR). `vgaclk_o` clocks the high bits into the ADV7125, `vgaclkn_o` the low bits into a 74ALVC574. The colour ODDRs run on a copy of the pixel clock delayed approx. 3 ns, for hold time at the DAC. Copied from how `zxnext_top_issue5.vhd` does it |
 | `rtl/ks3_hdmi_out.vhd` | HDMI output: three `tmds_encoder`s (from `rtl/common/`), then either a 10-bit shift register on 5 × the pixel clock with an ODDR (`SERIALIZER => "ODDR"`, fine at 27 MHz), or the FPGA's own 10:1 serializers, two `OSERDESE2` in cascade (`"OSERDES"`, used by the Tiki core at 270 MHz, and needed for 720p at 371 MHz); then `OBUFDS` (TMDS_33). Pairs: 3 = clock, 2 = red, 1 = green, 0 = blue, as in the Next top level. Sends plain DVI (no data islands, so no HDMI audio yet) |
 | `rtl/tiki100_top_ks3.vhd` | **The Tiki-100 core**, see below |
-| `constraints/tiki100_top_ks3.xdc` | Extra constraints for the Tiki top: SRAM and reset button pins, and the PLL and MMCM clocks declared unrelated |
+| `rtl/ks3_membrane.vhd` | Scans the Next keyboard membrane (8 × 7, debounced) |
+| `rtl/ks3_tiki_keymap.vhd` | Next keys → Tiki key matrix, see [Keyboard](#keyboard) |
+| `constraints/tiki100_top_ks3.xdc` | Extra constraints for the Tiki top: SRAM, reset button and keyboard column pins, and the PLL and MMCM clocks declared unrelated |
 | `rtl/ks3_hello_top.vhd` | "Hello world" test picture on VGA and HDMI, see below |
 | `constraints/tiki100_ks3.xdc` | Only the ports our top levels use, lines copied unchanged from the reference, plus the bitstream settings (SPI x4, 40 MHz config rate). Unused pins float (`UNUSEDPIN PULLNONE`). The clock is constrained to the real 20 ns |
 | `vivado/build.tcl` | Synthesis, place, route, timing check (fails on negative slack) and `core3.bit`. Shortens the first `.bit` header field afterwards, see below |
@@ -45,10 +47,67 @@ Tested with Vivado 2026.1 and the free Basic Tier licence.
 - **ROM from the SD card:** `core.cfg` has `resource=TIKI203W.ROM,0`, so the firmware loads the ROM into SRAM page 0 (byte address 0). While the Tiki is held in reset, a loader reads the 8 KB from SRAM (one byte per 200 ns, low/high byte from address bit 0) into the core's ROM, then releases reset. The ROM is never part of the bitstream. Copy your own `roms/tikirom-2.03w.u10` to the SD folder as `TIKI203W.ROM` (an 8.3 name like the other cores use). Copies in `sdcard/` are ignored by git.
 - **Video:** `tiki_video_hd` (from `rtl/tiki/`) draws the picture from graphics RAM at 1440 × 576, 50 Hz (CEA-861 mode 29, negative sync), the same on VGA and HDMI. The Tiki picture is 1024 × 512 in the middle, with 208 black pixels on each side and 32 black lines above and below.
 - **Reset button:** restarts the Tiki. The ROM stays loaded.
-- **Not yet connected:** keyboard, sound, floppy, serial/parallel ports, a way back to the Next menu (switch off and on).
+- **Keyboard:** the Next keyboard and a PS/2 keyboard, both at once; see [Keyboard](#keyboard) and [PS/2 keyboard](#ps2-keyboard) below.
+- **Not yet connected:** sound, floppy, serial/parallel ports, a way back to the Next menu (switch off and on).
 - **Build (5 December 2026):** timing met (WNS +3.8 ns, WHS +0.09 ns), 1,856 LUTs, 1,163 flip-flops, 34 of 50 block RAMs (64 KB main RAM, 2 × 32 KB graphics RAM, 8 KB ROM). **Runs on a real KS3 (5 December 2026):** the ROM loads from the SD card, the banner appears, and after a while the monitor asks for a floppy. The picture was clean and readable on HDMI, but filled only about half the screen (1024 × 512 inside 1280 × 720). The next build stretches it to the full height (1024 × 720, `PIC_LINES = 720`); on the board it looked good and stayed readable. The build after that drew a white 1-pixel outline round the picture area (`VIDEO_FRAME = true`). All four edges showed, and the outline made the real problem clear: the monitor (a Philips 1920 × 1080) showed 720p pixel for pixel in the middle of the panel, not scaled up, so 1024 × 720 covered only about half of it. The QL core on the same monitor fills the screen. So the output was changed to 1440 × 576, the Next's own 576-line timing with twice the pixels per line, which monitors scale to the whole screen. On the board (5 December 2026) the monitor showed 1440 × 576 pixel for pixel too (a box about 1024 × 512 of its 1920 × 1080 pixels, wider but even smaller). The `ks3_hello_top` test picture (720 × 576, also plain DVI) and the QL core did fill the screen. **Solved the same day:** the monitor keeps a scaling setting per detected mode. It reported the Tiki core as "SD576" with that mode set to *unscaled*; switching it to 16:9 or *Auto fill* made the picture fill the screen correctly. The QL core outputs 1024 × 768, which the monitor had on *Auto fill* (set to unscaled, it became small in the same way). So 1440 × 576 stays: with scaling on, it gives the full height with a little room above and below and borders on the sides. The outline is off again (`VIDEO_FRAME = false`).
+- **Keyboard build (5 December 2026):** the Next keyboard mapped to the Tiki matrix. On the board no key had any effect, not even B at the floppy prompt. Cause: no CTC, so no interrupts, and the monitor reads the keyboard only in its 62.5 Hz CTC interrupt.
+- **CTC build (6 December 2026):** the Z80 CTC and mode 2 interrupts added. Timing met (WNS +6.4 ns, WHS +0.11 ns). **The keys work on the board (6 December 2026).**
+- **PS/2 build (6 December 2026):** a PS/2 keyboard as well, on both PS/2 pin pairs. Timing met (WNS +6.6 ns, WHS +0.06 ns), 2,795 LUTs, 1,838 flip-flops. Not yet tried on the board.
 
 Expected on the screen: black for approx. 2 seconds (RAM test, ROM checksum and the GRAFIKK lamp blinks, which the Next has no lamp for), then "=== TIKI 100 ===" and "Monitor - ver 2.03 W" at the top left of the picture, as in the boot simulation. With no floppy controller yet, nothing more happens.
+
+### Keyboard
+
+`ks3_membrane.vhd` scans the Next keyboard (8 rows × 7 columns, layout taken from the Next's own `membrane.vhd`): one row is pulled low for 18 µs at a time, then the columns are read. A key change only counts when two samples about 4.6 ms apart agree (debounce). `ks3_tiki_keymap.vhd` turns the result into the Tiki's 12 × 8 key matrix. The rule is that what is printed on the Next key is what the Tiki gets:
+
+| Next | Tiki |
+|---|---|
+| Letters, digits, ENTER, SPACE | The same keys |
+| CAPS SHIFT | SHIFT (capitals; ! " # $ % & / ( ) = on the digits, as on the Tiki) |
+| SYMBOL SHIFT + key | The symbol printed on the Spectrum key: 1 `!` 2 `@` 3 `#` 4 `$` 5 `%` 6 `&` 7 `'` 8 `(` 9 `)` 0 `_`, R `<` T `>` O `;` P `"` H `^` J `-` K `+` L `=`, Z `:` C `?` V `/` B `*` N `,` M `.` |
+| SYMBOL SHIFT + A / S / D | æ / ø / å (with CAPS SHIFT too: Æ / Ø / Å) |
+| `;` `"` `,` `.` keys | The same characters |
+| Cursor keys | Cursor keys |
+| DELETE | SLETT (delete left) |
+| BREAK | BRYT |
+| EDIT | ANGRE |
+| GRAPH | GRAFIKK |
+| CAPS LOCK | LOCK |
+| TRUE VIDEO | HTAB (tab) |
+| INV VIDEO | UTVID |
+| EXTEND + key (held) | CTRL + key (e.g. EXTEND + C = CTRL-C) |
+| EXTEND + 1 … 6 | F1 … F6 |
+| EXTEND + 7 / 8 / 9 | HJELP / HJEM / VTAB |
+| EXTEND + UP / DOWN | SIDEOPP / SIDENED (page up / down) |
+
+Not mapped: the numeric keypad, and Spectrum symbols the Tiki keyboard does not have (its Norwegian layout has æ ø å instead of `[ \ ] { | }`). The table is a constant in `ks3_tiki_keymap.vhd` and easy to change. Simulated with `sim/run_tb_keyboard.ps1`; works on the board (6 December 2026).
+
+### PS/2 keyboard
+
+A PS/2 keyboard can be used together with the Next keyboard; the two key matrices are ORed. The Next can swap the keyboard and mouse between its two PS/2 pin pairs (`ps2_clk_io`/`ps2_data_io` and `ps2_pin6_io`/`ps2_pin2_io`), so each pair has its own receiver (`rtl/common/ps2_rx.vhd`) and keymap (`rtl/tiki/tiki_ps2_keymap.vhd`). The lines are only read: the core sends nothing to the keyboard, so its LEDs do not follow LOCK. A mouse on the other pair is harmless.
+
+The mapping is positional, as in MAME: each PC key gives the Tiki key in the same place. The Tiki keyboard has the Norwegian layout, so on a **Norwegian PC keyboard** the legends match almost everywhere (digits and their shifted symbols, + ?, @ `, å, ^, æ, ø, ' *, < >, , ; . : - _).
+
+| PC | Tiki |
+|---|---|
+| Ctrl (left/right) | CTRL |
+| Shift (left/right) | SHIFT |
+| Alt, AltGr | GRAFIKK |
+| Caps Lock | LOCK |
+| Esc | BRYT |
+| Backspace | SLETT |
+| Delete | ANGRE |
+| Insert | UTVID |
+| Tab | HTAB |
+| Home | HJEM |
+| Page Up / Page Down | SIDEOPP / SIDENED |
+| Arrows | Cursor keys |
+| F1 … F6 | F1 … F6 |
+| F7 / F8 | HJELP / VTAB |
+| F9 / F10 | Keypad % / keypad = |
+| Numeric keypad 0–9 . + - * / Enter | The Tiki's numeric keypad |
+
+Not mapped: End, F11, F12, Num Lock, Print Screen, Scroll Lock, Pause, the Windows keys, and the key left of 1. Simulated with `sim/run_tb_ps2.ps1` (every key in the table).
 
 ## `ks3_hello_top`: test picture
 

@@ -26,7 +26,14 @@
 --
 -- The reset button restarts the Tiki (the ROM stays loaded).
 --
--- Not yet connected: keyboard, sound, floppy, serial ports.
+-- Keyboard: ks3_membrane scans the Next keyboard and ks3_tiki_keymap turns
+-- it into the Tiki key matrix (see that file for which key gives what).
+-- A PS/2 keyboard works at the same time (tiki_ps2_keymap, positional
+-- mapping as in MAME). The Next can swap the keyboard and mouse between the
+-- two PS/2 pin pairs, so both pairs have a receiver; the PS/2 lines are only
+-- read, never driven.
+--
+-- Not yet connected: sound, floppy, serial ports.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -71,6 +78,11 @@ entity tiki100_top_ks3 is
     sd_cs0_n_o    : out   std_logic;
     sd_cs1_n_o    : out   std_logic;
     keyb_row_o    : out   std_logic_vector(7 downto 0);
+    keyb_col_i    : in    std_logic_vector(6 downto 0);
+    ps2_clk_io    : inout std_logic;
+    ps2_data_io   : inout std_logic;
+    ps2_pin6_io   : inout std_logic;    -- second PS/2 device: clock
+    ps2_pin2_io   : inout std_logic;    -- second PS/2 device: data
     bus_rst_n_io  : inout std_logic;
     audioext_l_o  : out   std_logic;
     audioext_r_o  : out   std_logic;
@@ -112,6 +124,17 @@ architecture rtl of tiki100_top_ks3 is
 
   -- video
   signal ext_addr   : std_logic_vector(13 downto 0);
+  signal next_keys  : std_logic_vector(55 downto 0);
+  signal tiki_keys  : std_logic_vector(12*8-1 downto 0);
+  signal next_tiki  : std_logic_vector(12*8-1 downto 0);
+  type ps2_keys_arr is array (0 to 1) of std_logic_vector(12*8-1 downto 0);
+  signal ps2_keys   : ps2_keys_arr;
+  type ps2_code_arr is array (0 to 1) of std_logic_vector(7 downto 0);
+  signal ps2_code   : ps2_code_arr;
+  signal ps2_valid  : std_logic_vector(1 downto 0);
+  signal ps2_err    : std_logic_vector(1 downto 0);
+  signal ps2_c      : std_logic_vector(1 downto 0);
+  signal ps2_d      : std_logic_vector(1 downto 0);
   signal ext_q      : std_logic_vector(15 downto 0);
   signal pal        : std_logic_vector(127 downto 0);
   signal mode       : std_logic_vector(7 downto 0);
@@ -276,7 +299,7 @@ begin
       rom_wr      => rom_wr,
       rom_addr    => rom_addr,
       rom_data    => rom_data,
-      keys        => (others => '0'),
+      keys        => tiki_keys,
       rgb         => open,
       de          => open,
       hsync_n     => open,
@@ -291,6 +314,58 @@ begin
       led_lock    => open,
       sysreg_out  => open
     );
+
+  ---------------------------------------------------------------------------
+  -- Keyboard: Next membrane -> Tiki key matrix
+  ---------------------------------------------------------------------------
+  membrane : entity work.ks3_membrane
+    port map (
+      clk   => clk_sys,
+      reset => sys_rst,
+      row_o => keyb_row_o,
+      col_i => keyb_col_i,
+      keys  => next_keys
+    );
+
+  keymap : entity work.ks3_tiki_keymap
+    port map (
+      next_keys => next_keys,
+      tiki_keys => next_tiki
+    );
+
+  -- PS/2 keyboard on either pin pair (read only)
+  ps2_clk_io  <= 'Z';
+  ps2_data_io <= 'Z';
+  ps2_pin6_io <= 'Z';
+  ps2_pin2_io <= 'Z';
+  ps2_c <= ps2_pin6_io & ps2_clk_io;
+  ps2_d <= ps2_pin2_io & ps2_data_io;
+
+  ps2_gen : for i in 0 to 1 generate
+    rx : entity work.ps2_rx
+      generic map (CLK_HZ => 20_000_000)
+      port map (
+        clk      => clk_sys,
+        reset    => sys_rst,
+        ps2_clk  => ps2_c(i),
+        ps2_data => ps2_d(i),
+        code     => ps2_code(i),
+        valid    => ps2_valid(i),
+        err      => ps2_err(i)
+      );
+
+    map_i : entity work.tiki_ps2_keymap
+      port map (
+        clk   => clk_sys,
+        reset => sys_rst,
+        code  => ps2_code(i),
+        valid => ps2_valid(i),
+        err   => ps2_err(i),
+        keys  => ps2_keys(i)
+      );
+  end generate;
+
+  tiki_keys <= next_tiki or ps2_keys(0) or ps2_keys(1);
 
   ---------------------------------------------------------------------------
   -- Video: 1440 x 576 on VGA and HDMI
@@ -360,7 +435,6 @@ begin
   flash_cs_n_o <= '1';
   sd_cs0_n_o   <= '1';
   sd_cs1_n_o   <= '1';
-  keyb_row_o   <= (others => 'Z');
   bus_rst_n_io <= 'Z';
   audioext_l_o <= '0';
   audioext_r_o <= '0';

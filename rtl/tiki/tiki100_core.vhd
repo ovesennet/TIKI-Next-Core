@@ -11,10 +11,14 @@
 --   * Keyboard column reader (I/O 00-03) with the 4-bit column counter
 --   * Minimal AY-3-8912 register file: only register 14 (port A = scroll)
 --     is used. No sound yet.
+--   * Z80 CTC (I/O 18-1B, z80_ctc) at 2 MHz, wired as in MAME: TRG0/TRG1 =
+--     the 2 MHz clock, TRG2 = ZC/TO0, TRG3 = ZC/TO2. It is the interrupt
+--     source (mode 2 vectors); the monitor reads the keyboard in its
+--     interrupt routine, so without it no key is ever seen.
 --
 -- Not implemented yet (reads return FF, writes are ignored):
---   DART (04-07), PIO (08-0B), FDC (10-13), CTC (18-1B), interrupts,
---   the extra M1 wait state and the VIWT wait states for graphics access.
+--   DART (04-07), PIO (08-0B), FDC (10-13), the extra M1 wait state and the
+--   VIWT wait states for graphics access.
 --
 -- All writes are level-sensitive while WR_n is low, which is harmless for
 -- RAM and registers and avoids depending on exactly when the T80 drives its
@@ -115,6 +119,24 @@ architecture rtl of tiki100_core is
   -- I/O device select from A4..A2
   signal io_dev      : std_logic_vector(2 downto 0);
 
+  -- CTC
+  signal int_n       : std_logic;
+  signal iack        : std_logic;
+  signal ce_ctc      : std_logic;
+  signal ce_half     : std_logic := '0';
+  signal io_wr_d     : std_logic := '0';
+  signal wr_data     : std_logic_vector(7 downto 0) := (others => '0');
+  signal wr_addr     : std_logic_vector(7 downto 0) := (others => '0');
+  signal ctc_wr      : std_logic;
+  signal ctc_ch      : std_logic_vector(1 downto 0);
+  signal ctc_dout    : std_logic_vector(7 downto 0);
+  signal ctc_vector  : std_logic_vector(7 downto 0);
+  signal ctc_zc      : std_logic_vector(3 downto 0);
+  signal fetch_act   : std_logic;
+  signal fetch_act_d : std_logic := '0';
+  signal fetch_data  : std_logic_vector(7 downto 0) := (others => '0');
+  signal fetch_end   : std_logic;
+
 begin
 
   reset_n <= not reset;
@@ -134,7 +156,7 @@ begin
       CLK_n   => clk,
       CLKEN   => ce_cpu,
       WAIT_n  => '1',
-      INT_n   => '1',
+      INT_n   => int_n,
       NMI_n   => '1',
       BUSRQ_n => '1',
       M1_n    => m1_n,
@@ -155,6 +177,56 @@ begin
   io_wr  <= not iorq_n and not wr_n;
 
   io_dev <= cpu_a(4 downto 2);
+
+  ---------------------------------------------------------------------------
+  -- CTC (18-1B) and interrupts
+  ---------------------------------------------------------------------------
+
+  -- 2 MHz: every other 4 MHz CPU clock enable (MAME: 8 MHz / 4)
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if ce_cpu = '1' then
+        ce_half <= not ce_half;
+      end if;
+      -- end of an I/O write: the CTC takes each write once
+      io_wr_d <= io_wr;
+      if io_wr = '1' then
+        wr_data <= cpu_do;
+        wr_addr <= cpu_a(7 downto 0);
+      end if;
+      -- opcode fetches, for RETI
+      fetch_act_d <= fetch_act;
+      if fetch_act = '1' then
+        fetch_data <= cpu_di;
+      end if;
+    end if;
+  end process;
+
+  ce_ctc    <= ce_cpu and ce_half;
+  ctc_ch    <= wr_addr(1 downto 0) when ctc_wr = '1' else cpu_a(1 downto 0);
+  ctc_wr    <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 2) = "110" else '0';
+  iack      <= not m1_n and not iorq_n;
+  fetch_act <= not m1_n and not mreq_n and not rd_n;
+  fetch_end <= fetch_act_d and not fetch_act;
+
+  ctc : entity work.z80_ctc
+    port map (
+      clk     => clk,
+      reset   => reset,
+      ce      => ce_ctc,
+      ch      => ctc_ch,
+      wr      => ctc_wr,
+      din     => wr_data,
+      dout    => ctc_dout,
+      int_n   => int_n,
+      iack    => iack,
+      vector  => ctc_vector,
+      fetch   => fetch_end,
+      fetch_d => fetch_data,
+      trg     => ctc_zc(2) & ctc_zc(0) & "11",
+      zc      => ctc_zc
+    );
 
   ---------------------------------------------------------------------------
   -- Memory
@@ -297,8 +369,12 @@ begin
       elsif sel_ram0 = '1' then
         cpu_di <= ram_q;
       end if;
+    elsif iack = '1' then
+      cpu_di <= ctc_vector;                          -- interrupt acknowledge
     elsif io_rd = '1' then
       case io_dev is
+        when "110" =>
+          cpu_di <= ctc_dout;
         when "000" =>
           cpu_di <= key_data;
         when "101" =>

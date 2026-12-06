@@ -6,7 +6,8 @@
 -- 1. Loads the monitor ROM (binary file, generic ROM_FILE) through the
 --    rom_* port while reset is held.
 -- 2. Releases reset and lets the Z80 run for RUN_MS milliseconds of
---    machine time with no keys pressed.
+--    machine time, optionally pressing one key (generics KEY, KEY_AT_MS,
+--    KEY_MS). Generic TRACE_IO reports every I/O write.
 -- 3. Every SNAP_FRAMES frames the visible picture is written to
 --    tiki_boot_<n>.ppm, and the CPU program counter is reported every
 --    TRACE_MS milliseconds. System register writes are always reported.
@@ -25,11 +26,17 @@ entity tb_tiki100_core is
     ROM_FILE    : string  := "../../roms/tikirom-2.03w.u10";
     RUN_MS      : natural := 1000;
     SNAP_FRAMES : natural := 10;      -- 10 frames = 200 ms
-    TRACE_MS    : natural := 20
+    TRACE_MS    : natural := 20;
+    TRACE_IO    : boolean := false;  -- report every I/O write
+    -- Press one Tiki key (col*8 + bit, 127 = none) from KEY_AT_MS for KEY_MS
+    KEY         : natural := 127;
+    KEY_AT_MS   : natural := 0;
+    KEY_MS      : natural := 100
   );
 end entity;
 
 architecture sim of tb_tiki100_core is
+  signal keys : std_logic_vector(95 downto 0) := (others => '0');
 
   constant CLK_PERIOD : time := 50 ns;   -- 20 MHz system clock
 
@@ -88,7 +95,7 @@ begin
       rom_wr      => rom_wr,
       rom_addr    => rom_addr,
       rom_data    => rom_data,
-      keys        => (others => '0'),
+      keys        => keys,
       rgb         => rgb,
       de          => de,
       hsync_n     => hsync_n,
@@ -148,6 +155,59 @@ begin
     loop
       wait for TRACE_MS * 1 ms;
       report "PC = " & hex(std_logic_vector(pc)) severity note;
+    end loop;
+  end process;
+
+  -- Key press (generics KEY, KEY_AT_MS, KEY_MS)
+  key_press : process
+  begin
+    keys <= (others => '0');
+    if KEY < 96 then
+      wait for KEY_AT_MS * 1 ms;
+      report "Key " & integer'image(KEY) & " pressed" severity note;
+      keys(KEY mod 96) <= '1';
+      wait for KEY_MS * 1 ms;
+      keys(KEY mod 96) <= '0';
+      report "Key " & integer'image(KEY) & " released" severity note;
+    end if;
+    wait;
+  end process;
+
+  -- I/O writes (generic TRACE_IO)
+  io_trace : process
+    alias io_wr  is << signal .tb_tiki100_core.dut.io_wr  : std_logic >>;
+    alias cpu_a  is << signal .tb_tiki100_core.dut.cpu_a  : std_logic_vector(15 downto 0) >>;
+    alias cpu_do is << signal .tb_tiki100_core.dut.cpu_do : std_logic_vector(7 downto 0) >>;
+  begin
+    if not TRACE_IO then
+      wait;
+    end if;
+    loop
+      wait until rising_edge(io_wr);
+      wait for 1 ns;
+      report "OUT (" & hex(cpu_a(7 downto 0)) & "), " & hex(cpu_do) severity note;
+    end loop;
+  end process;
+
+  -- Keyboard port reads (I/O 00-03), counted per TRACE_MS
+  kbd_trace : process
+    alias io_rd  is << signal .tb_tiki100_core.dut.io_rd  : std_logic >>;
+    alias io_dev is << signal .tb_tiki100_core.dut.io_dev : std_logic_vector(2 downto 0) >>;
+    variable n : natural := 0;
+    variable t_next : time;
+  begin
+    wait until reset = '0';
+    t_next := now + TRACE_MS * 1 ms;
+    loop
+      wait until rising_edge(io_rd) for t_next - now;
+      if now >= t_next then
+        report "keyboard reads in the last " & integer'image(TRACE_MS) & " ms: " &
+               integer'image(n) severity note;
+        n := 0;
+        t_next := t_next + TRACE_MS * 1 ms;
+      elsif io_dev = "000" then
+        n := n + 1;
+      end if;
     end loop;
   end process;
 

@@ -4,7 +4,7 @@ An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z
 
 The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
 
-> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. There is no keyboard, sound or floppy yet. See [Progress](#progress).
+> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard is built in too (not yet tried on the board). There is no sound or floppy yet. See [Progress](#progress).
 
 ![The Tiki-100 monitor booting in simulation](docs/images/first-boot-simulation.png)
 
@@ -30,8 +30,11 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | ✅ | Z80 + ROM + RAM + system register → monitor boots | In simulation: the v2.03 W monitor runs its RAM/ROM tests and prints its banner |
 | ✅ | "Hello world" on the Next KS3 (test picture on VGA and HDMI, 720×576 50 Hz) | Runs on a real Next KS3 |
 | ✅ | 1440×576 50 Hz output (VGA/HDMI) | Draws from graphics RAM; matches MAME pixel for pixel in simulation. Fills the height on a real monitor. If the picture is small, set the monitor's picture format for this mode to fill/16:9 |
-| ✅ | The Tiki-100 core on the Next | Boots the monitor ROM (loaded from the SD card) and asks for a floppy, on a real KS3. No keyboard yet |
-| ⬜ | Sound (AY), CTC and keyboard | |
+| ✅ | The Tiki-100 core on the Next | Boots the monitor ROM (loaded from the SD card) and asks for a floppy, on a real KS3 |
+| ✅ | Keyboard | The Next keyboard mapped to the Tiki matrix; [key table](platform/zxnext_ks3/README.md#keyboard). Works on the board |
+| 🔶 | PS/2 keyboard | Positional mapping as in MAME, numeric keypad included; [key table](platform/zxnext_ks3/README.md#ps2-keyboard). Checked in simulation, not yet tried on the board |
+| ✅ | CTC and interrupts | Z80 CTC with mode 2 interrupts; the monitor's 62.5 Hz keyboard interrupt works on the board |
+| ⬜ | Sound (AY) | |
 | ⬜ | Floppy (disk images from SD card) | |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
 
@@ -70,6 +73,18 @@ Run the HDMI/VGA video test (three set-ups, approx. 15 minutes):
 
 ```powershell
 ./sim/run_tb_video_hd.ps1
+```
+
+Run the Next keyboard test (a few seconds):
+
+```powershell
+./sim/run_tb_keyboard.ps1
+```
+
+Run the PS/2 keyboard test (a few seconds):
+
+```powershell
+./sim/run_tb_ps2.ps1
 ```
 
 Build the Tiki-100 core for the Next KS3 with Vivado (approx. 4 minutes). `core3.bit` is also copied to `platform/zxnext_ks3/sdcard/machines/tiki100/`:

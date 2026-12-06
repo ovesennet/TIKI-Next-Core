@@ -21,6 +21,7 @@ $sources = @(
     'rtl/third_party/t80/T80se.vhd',
     'rtl/tiki/tiki_memdec.vhd',
     'rtl/tiki/tiki_video.vhd',
+    'rtl/common/z80_ctc.vhd',
     'rtl/tiki/tiki100_core.vhd',
     'sim/tb/tb_tiki100_core.vhd'
 ) | ForEach-Object { Join-Path $root $_ }
@@ -32,7 +33,7 @@ try {
     if ($LASTEXITCODE) { throw 'ghdl -a failed' }
     ghdl -e --std=08 -frelaxed -fsynopsys tb_tiki100_core
     if ($LASTEXITCODE) { throw 'ghdl -e failed' }
-    ghdl -r --std=08 -frelaxed -fsynopsys tb_tiki100_core -gRUN_MS=$RunMs -gSNAP_FRAMES=$SnapFrames --ieee-asserts=disable-at-0
+    ghdl -r --std=08 -frelaxed -fsynopsys tb_tiki100_core "-gRUN_MS=$RunMs" "-gSNAP_FRAMES=$SnapFrames" --ieee-asserts=disable-at-0
     if ($LASTEXITCODE) { throw 'ghdl -r failed (see the errors above)' }
     Get-ChildItem tiki_boot_*.ppm | ForEach-Object { python "$root/tools/ppm2png.py" $_.FullName }
 } finally {

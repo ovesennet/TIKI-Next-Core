@@ -39,9 +39,14 @@ switch -- $top {
     foreach f {T80_Pack T80_ALU T80_MCode T80_Reg T80 T80se} {
       lappend sources93 [file join $root rtl third_party t80 $f.vhd]
     }
+    lappend sources [file join $root rtl common z80_ctc.vhd]
+    lappend sources [file join $root rtl common ps2_rx.vhd]
+    lappend sources [file join $root rtl tiki tiki_ps2_keymap.vhd]
     foreach f {tiki_memdec tiki_video tiki_video_hd tiki100_core} {
       lappend sources [file join $root rtl tiki $f.vhd]
     }
+    lappend sources [file join $plat rtl ks3_membrane.vhd]
+    lappend sources [file join $plat rtl ks3_tiki_keymap.vhd]
     lappend sources [file join $plat rtl tiki100_top_ks3.vhd]
     lappend xdcs [file join $plat constraints tiki100_top_ks3.xdc]
   }

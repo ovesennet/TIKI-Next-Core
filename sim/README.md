@@ -14,10 +14,12 @@ run_*.ps1 One script per testbench
 ./sim/run_tb_core.ps1 -RunMs 2500 -SnapFrames 25
 ```
 
-Needs `roms/tikirom-2.03w.u10`. The testbench loads the ROM through the core's ROM port, releases reset and runs the Z80 for `RunMs` milliseconds of machine time with no keys pressed. It writes:
+Needs `roms/tikirom-2.03w.u10`. The testbench loads the ROM through the core's ROM port, releases reset and runs the Z80 for `RunMs` milliseconds of machine time. It writes:
 
 - `sim/out/tiki_boot_<n>.ppm/.png`: the screen every `SnapFrames` frames (25 frames = 0.5 s)
 - a trace of every system register write and the program counter (via a VHDL-2008 external name into the T80) every `TRACE_MS` ms
+
+Other generics (pass them to `ghdl -r` as `-g<name>=<value>`): `TRACE_IO` = true reports every I/O write (`OUT (aa), dd`); `KEY` (Tiki key number col × 8 + bit, 127 = none), `KEY_AT_MS` and `KEY_MS` press one key; the number of keyboard reads is reported every `TRACE_MS` ms.
 
 This is an exploratory testbench, not a pass/fail test. Speed: approx. 26 seconds per 40 ms of machine time, so a 2.5 s boot takes approx. 25–30 minutes. T80 needs the GHDL options `-frelaxed -fsynopsys`.
 
@@ -50,6 +52,36 @@ The next step is a minimal FDC so the monitor can report "no disk" and show the 
 Self-checking. `tiki_video` (20 MHz, with the external read port) holds graphics RAM and the registers, and `tiki_video_hd` draws from it on its own pixel clock. Generic `FMT` picks 1440 × 576 (54 MHz, the KS3 setting) or 1280 × 720 (74.25 MHz). Same palette and RAM contents as `tb_tiki_video`. Whole output frames are captured in modes 11, 01, 10, 11 with scroll = 37, and 00, and every pixel is compared with the MAME-based reference model (Tiki line = floor((y − Y0) × 256 / `PIC_LINES`), centred, black border). The script runs three set-ups, approx. 4–6 minutes each: 1440 × 576 with `PIC_LINES` = 512, the same with `FRAME = true` (the outermost picture pixels must be white), and 1280 × 720 with `PIC_LINES` = 720. It writes `sim/out/tiki<fmt>_<lines>[_frame]_16c.png`.
 
 **Result (5 December 2026):** 0 errors in all five frames in all three set-ups (1440 × 576 / 512 lines, the same with the outline, 1280 × 720 / 720 lines); earlier also 1280 × 720 / 512 lines. **The testbench itself has been tested:** removing the TEST bit gives 49,152 errors in 2-colour mode and 32,768 in 4-colour mode (twice the `tb_tiki_video` numbers, since every line is shown twice).
+
+## `tb_z80_ctc` – the CTC
+
+```powershell
+./sim/run_tb_ctc.ps1
+```
+
+Self-checking, takes a few seconds. Wired as in the Tiki (TRG0/TRG1 every CTC clock, TRG2 = ZC0, TRG3 = ZC2). 20 checks: timer period with prescaler 16 and 256, reading the counter, counter mode chained from channel 0, interrupt vectors, an interrupt held back while its channel is in service and released by RETI, channel 0 before channel 2, disabling interrupts, software reset, timer start on a trigger.
+
+**Result (6 December 2026):** all 20 checks pass.
+
+## `tb_ps2_keyboard` – the PS/2 keyboard
+
+```powershell
+./sim/run_tb_ps2.ps1
+```
+
+Self-checking, takes a few seconds. A PS/2 keyboard model sends real frames at about 16.7 kHz, with a short clock glitch in every frame, into `ps2_rx` and `tiki_ps2_keymap`. Every one of the 94 mapped keys (the table in the testbench, written from MAME's key table) must press exactly its Tiki key and leave nothing pressed after release. Also: unmapped keys, several keys held, a frame with bad parity (dropped, all keys released), a frame broken off after 5 bits (the timeout recovers), Pause (`E1 …`) ignored, and the power-on code `AA`.
+
+**Result (6 December 2026):** all checks pass. **The testbench itself has been tested:** no parity check, a 1 s timeout, no clock filter, a wrong key in the table and no Pause handling are each reported as errors.
+
+## `tb_ks3_keyboard` – the Next keyboard
+
+```powershell
+./sim/run_tb_keyboard.ps1
+```
+
+Self-checking, takes a few seconds. A model of the Next membrane answers `ks3_membrane` (a column reads low while its row is pulled low and the key is held), and the output goes through `ks3_tiki_keymap`. 53 cases: plain keys, CAPS SHIFT, every SYMBOL SHIFT symbol, æ ø å, the Next's extra keys, EXTEND as CTRL and as F-keys. Each case must give exactly the expected Tiki keys, and nothing may stay pressed after release. A press shorter than the debounce time must be ignored.
+
+**Result (5 December 2026):** all 53 cases and the debounce check pass. **The testbench itself has been tested:** removing the SHIFT from SYMBOL SHIFT + P (`"`) is reported as an error.
 
 ## `tb_tmds_encoder` – HDMI encoder
 

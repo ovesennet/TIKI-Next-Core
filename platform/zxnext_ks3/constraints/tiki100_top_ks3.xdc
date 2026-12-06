@@ -184,3 +184,25 @@ set_property SLEW FAST [get_ports {ram_data_io[6]}]
 set_property SLEW FAST [get_ports {ram_data_io[7]}]
 set_property SLEW FAST [get_ports {ram_data_io[8]}]
 set_property SLEW FAST [get_ports {ram_data_io[9]}]
+
+# ---------------------------------------------------------------------------
+# Keyboard columns (from zxnext_pins_issue5.xdc). Rows are in tiki100_ks3.xdc.
+# 0-4 = the Spectrum keys, 5-6 = the Next's extra keys.
+# ---------------------------------------------------------------------------
+set_property PACKAGE_PIN R8  [get_ports {keyb_col_i[0]}]
+set_property PACKAGE_PIN R7  [get_ports {keyb_col_i[1]}]
+set_property PACKAGE_PIN T6  [get_ports {keyb_col_i[2]}]
+set_property PACKAGE_PIN V7  [get_ports {keyb_col_i[3]}]
+set_property PACKAGE_PIN U6  [get_ports {keyb_col_i[4]}]
+set_property PACKAGE_PIN T18 [get_ports {keyb_col_i[5]}]
+set_property PACKAGE_PIN R17 [get_ports {keyb_col_i[6]}]
+set_property IOSTANDARD LVTTL [get_ports {keyb_col_i[*]}]
+set_property PULLUP true [get_ports {keyb_col_i[*]}]
+
+# PS/2: keyboard and mouse pin pairs (the Next can swap them). Read only.
+set_property PACKAGE_PIN N5 [get_ports ps2_clk_io]
+set_property PACKAGE_PIN N6 [get_ports ps2_data_io]
+set_property PACKAGE_PIN L6 [get_ports ps2_pin6_io]
+set_property PACKAGE_PIN M6 [get_ports ps2_pin2_io]
+set_property IOSTANDARD LVCMOS33 [get_ports {ps2_clk_io ps2_data_io ps2_pin6_io ps2_pin2_io}]
+set_property PULLUP true [get_ports {ps2_clk_io ps2_data_io ps2_pin6_io ps2_pin2_io}]
