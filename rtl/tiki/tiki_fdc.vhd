@@ -78,12 +78,12 @@ entity tiki_fdc is
     -- disk images
     size0    : in  std_logic_vector(19 downto 0);  -- bytes, 0 = no disk
     size1    : in  std_logic_vector(19 downto 0);
-    base0    : in  std_logic_vector(20 downto 0);  -- start in image memory
-    base1    : in  std_logic_vector(20 downto 0);
+    base0    : in  std_logic_vector(21 downto 0);  -- start in image memory
+    base1    : in  std_logic_vector(21 downto 0);
     wprot    : in  std_logic_vector(1 downto 0);   -- write protected
 
     -- image memory: mem_rd / mem_wr are held until mem_ack
-    mem_addr : out std_logic_vector(20 downto 0);
+    mem_addr : out std_logic_vector(21 downto 0);
     mem_rd   : out std_logic;
     mem_wr   : out std_logic;
     mem_dout : out std_logic_vector(7 downto 0);   -- to memory
@@ -177,7 +177,7 @@ architecture rtl of tiki_fdc is
   signal side    : natural range 0 to 1 := 0;
   signal cnt     : natural range 0 to 8191 := 0;
   signal len     : natural range 0 to 8191 := 0;
-  signal offs    : unsigned(20 downto 0) := (others => '0');
+  signal offs    : unsigned(21 downto 0) := (others => '0');
   signal ra_buf  : std_logic_vector(47 downto 0) := (others => '0');
   signal ra_sec  : natural range 1 to 18 := 1;
   signal fill    : std_logic_vector(7 downto 0) := x"E5";
@@ -186,13 +186,13 @@ architecture rtl of tiki_fdc is
   signal steps   : natural range 0 to 255 := 0;
 
   signal memrd, memwr : std_logic := '0';
-  signal maddr   : unsigned(20 downto 0) := (others => '0');
+  signal maddr   : unsigned(21 downto 0) := (others => '0');
 
   -- selected drive
   signal drv     : natural range 0 to 1;
   signal drv_on  : std_logic;                   -- a drive is selected
   signal g       : geom_t;
-  signal base    : unsigned(20 downto 0);
+  signal base    : unsigned(21 downto 0);
   signal ready   : std_logic;
   signal wp_now  : std_logic;
   signal tr00    : std_logic;
@@ -555,7 +555,7 @@ begin
                        to_integer(trk_r) = phys(drv);
               if found then
                 o     := sector_offset(t);
-                offs  <= to_unsigned(o, 21);
+                offs  <= to_unsigned(o, 22);
                 len   <= sector_len;
                 cnt   <= 0;
                 dly   <= 0;
@@ -576,7 +576,7 @@ begin
           when S_T2_RD_MEM =>
             if memrd = '0' then
               if drq = '0' and dly = 0 then
-                maddr <= base + offs + to_unsigned(cnt, 21);
+                maddr <= base + offs + to_unsigned(cnt, 22);
                 memrd <= '1';
               end if;
             elsif mem_ack = '1' then
@@ -600,7 +600,7 @@ begin
           -- write sector: take a byte from the CPU, store it
           when S_T2_WR_CPU =>
             if drq = '0' and dly = 0 then
-              maddr <= base + offs + to_unsigned(cnt, 21);
+              maddr <= base + offs + to_unsigned(cnt, 22);
               memwr <= '1';
               state <= S_T2_WR_MEM;
             end if;
@@ -652,7 +652,7 @@ begin
               if cnt = len - 1 then
                 -- fill the track's sectors
                 if side < g.sides and phys(drv) < g.tracks then
-                  offs  <= to_unsigned(sector_offset(1), 21);
+                  offs  <= to_unsigned(sector_offset(1), 22);
                   len   <= sector_len * g.spt;
                   cnt   <= 0;
                   state <= S_WT_FILL;
@@ -668,7 +668,7 @@ begin
 
           when S_WT_FILL =>
             if memwr = '0' then
-              maddr <= base + offs + to_unsigned(cnt, 21);
+              maddr <= base + offs + to_unsigned(cnt, 22);
               dat_r <= fill;
               memwr <= '1';
             elsif mem_ack = '1' then

@@ -193,7 +193,35 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
      - **Image memory:** the controller reads and writes the image through a simple byte port (address, read/write, ready). On the Next that is the SRAM, which is free once the ROM has been copied.
      - **Step 1:** controller + self-checking testbench, then a boot test in simulation with a real image (the user's images in `c:/code/Tiki-100-emulator/src/plater/`, never committed). ✅ **Done 6 December 2026:** `sim/run_tb_fdc.ps1` passes, and the whole core boots TIKO (`tiko_kjerne_v4.01.dsk`, 400K) to its menu after about 7 s of machine time.
      - ~~Step 2: drive A from an image loaded with `userfile=`~~ **Dropped 6 December 2026:** `userfile=` loads only into SRAM pages 0–31 (the first 512K, with 16, 18 and 21 taken by the firmware), so the largest free run is 240K and the usual 400K images do not fit. The firmware also gives the core no file size. Agreed with the user to go straight to step 3.
-     - **Step 3:** our own SD card access (helper CPU, FAT32, on-screen menu): any image size, either card, both drives, written back to the card.
+     - **Step 3:** our own SD card access (helper CPU, FAT32, on-screen menu): any image size, either card, both drives, written back to the card. **Design (6 December 2026), to be reviewed by the user:**
+
+       | Part | What |
+       |---|---|
+       | Images in SRAM | When an image is chosen, the whole file is copied from the SD card into the 4 MB SRAM (IS61WV204816; the ROM loader is done with it after start-up): drive A at 128K, drive B at 1M. The FDC reads and writes the SRAM through its byte port, unchanged, so its timing never depends on the card. |
+       | Write-back | Every FDC write marks the 512-byte block of the image it hit in a "dirty" bitmap (one block RAM). When the FDC has been idle for about 1 second, and before an image is ejected or swapped, the helper writes the dirty blocks back into the file. Power-off within about 1 s of a write can lose that write (as with a real disk being written). |
+       | Helper CPU | A second T80 at 20 MHz, separate from the Tiki, with 32K of program and data in block RAM (8 of the 16 free block RAMs). Its program (firmware) is built from C with SDCC and baked into the bitstream. |
+       | Firmware | SPI SD driver (SD, SDHC, SDXC in SPI mode, both chip selects), [FatFs](http://elm-chan.org/fsw/ff/) for FAT16/FAT32 with long file names (licence: BSD-style, GPL-compatible), the menu, the write-back loop, and a settings file on the SD card that remembers the last images so they are inserted again at power-on. |
+       | Helper I/O | SPI port (data, busy, chip select 0/1, 400 kHz for start-up and 10 MHz after), SRAM window (address register + data port with auto-increment, sharing the SRAM with the FDC, FDC first), dirty bitmap read/clear, drive registers (size, start address, write protect per drive), on-screen text buffer, the Tiki key matrix and the menu button, Tiki pause and reset, and a millisecond timer. |
+       | On-screen menu | Drawn over the HDMI/VGA picture by `tiki_video_hd`: a text window (for example 48 × 20 characters of 8 × 8 dots, shown at 2×) from a text buffer the helper writes, with a public domain 8 × 8 font. The Tiki is paused while the menu is open and its keyboard is taken by the menu. |
+       | Opening the menu | One of the Next's side buttons (the NMI buttons, pins T9 and T8), and F12 on a PS/2 keyboard. |
+       | Menu | Choose the card (0 or 1; which one is the external slot is checked on the board), browse folders, pick a `.dsk` for drive A or B (the size must be one of the five image sizes), eject, write protect, reset the Tiki. |
+       | Testing | The helper and its firmware run in simulation with a model of an SD card in SPI mode that serves a FAT32 card image file (made by a small Python script from a folder). Checks: card start-up, directory listing, mounting an image, a Tiki write coming back into the file. Then on the board. |
+
+       **Changed 6 December 2026 (agreed with the user):** FatFs compiles to 23 KB of Z80 code with long file names, too much for 32K of block RAM. The helper's program and data now live in the **SRAM** instead, loaded by the Next firmware from `machines/tiki100/TIKIHELP.BIN` with `resource=` (like the ROM). Only about 3 block RAMs are added (text buffer, font, dirty bitmap). A small SRAM arbiter shares the SRAM: ROM loader at start-up, then the helper first and the FDC second.
+
+       | SRAM (byte address) | Use |
+       |---|---|
+       | 000000–001FFF | Tiki ROM (`resource=TIKI203W.ROM,0`), copied into the core at start-up |
+       | 004000–00FFFF | Helper program and data, 48K (`resource=TIKIHELP.BIN,1`): helper addresses 0000–BFFF |
+       | any 16K page | Helper addresses C000–FFFF: a window onto any SRAM page (bank register), used to copy images |
+       | 100000–1C7FFF | Drive A image (up to 800K) |
+       | 200000–2C7FFF | Drive B image (up to 800K) |
+
+       Helper I/O ports: 00 SPI data (write starts a transfer), 01 SPI status / chip selects, 02 SPI clock divider, 08 window page, 10–13 drive A size and write protect, 14–17 drive B, 18 FDC write counter, 20–22 dirty bitmap (index, read-and-clear with auto-increment), 30–31 millisecond timer, 40 Tiki pause / reset, FE hardware version, FF debug character (printed in simulation).
+
+       ~~Resource estimate: about 11 more block RAMs (8 helper, 1 text buffer, 1 font, 1 dirty bitmap), 45 of 50 in all. If that gets tight, the Tiki's 64K main RAM can move from block RAM to the SRAM.~~
+
+       Order of work: (a) ✅ SPI SD card model + SPI port, tested (6 December 2026); (b) ✅ helper CPU and the SRAM window with the FDC sharing it, firmware that mounts a fixed file, boot TIKO in simulation from the card image (6 December 2026: `TIKI100/A.DSK` and `B.DSK` mounted from a FAT16 card image, TIKO boots to its menu; built for the KS3, 25% of the LUTs, timing met); (c) write-back; (d) on-screen menu and keyboard; (e) on the board; (f) settings file.
 8. ⬜ DART/PIO, optional display modes and configuration
 9. ⬜ (Optional) MiSTer port
 

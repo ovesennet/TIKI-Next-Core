@@ -74,11 +74,11 @@ entity tiki100_core is
     -- 0 = no disk; fd_base* = where the image starts in the image memory.
     fd_size0    : in  std_logic_vector(19 downto 0) := (others => '0');
     fd_size1    : in  std_logic_vector(19 downto 0) := (others => '0');
-    fd_base0    : in  std_logic_vector(20 downto 0) := (others => '0');
-    fd_base1    : in  std_logic_vector(20 downto 0) := (others => '0');
+    fd_base0    : in  std_logic_vector(21 downto 0) := (others => '0');
+    fd_base1    : in  std_logic_vector(21 downto 0) := (others => '0');
     fd_wprot    : in  std_logic_vector(1 downto 0)  := "00";
     -- Image memory: rd/wr are held until ack
-    fd_mem_addr : out std_logic_vector(20 downto 0);
+    fd_mem_addr : out std_logic_vector(21 downto 0);
     fd_mem_rd   : out std_logic;
     fd_mem_wr   : out std_logic;
     fd_mem_dout : out std_logic_vector(7 downto 0);

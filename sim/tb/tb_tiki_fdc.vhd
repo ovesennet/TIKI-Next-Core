@@ -45,7 +45,7 @@ architecture sim of tb_tiki_fdc is
   signal sden    : std_logic := '0';
   signal wprot   : std_logic_vector(1 downto 0) := "00";
 
-  signal mem_addr : std_logic_vector(20 downto 0);
+  signal mem_addr : std_logic_vector(21 downto 0);
   signal mem_rd, mem_wr, mem_ack : std_logic := '0';
   signal mem_dout, mem_din : std_logic_vector(7 downto 0) := (others => '0');
 
@@ -89,7 +89,7 @@ begin
       size0 => std_logic_vector(to_unsigned(409600, 20)),
       size1 => std_logic_vector(to_unsigned(92160, 20)),
       base0 => (others => '0'),
-      base1 => std_logic_vector(to_unsigned(BASE1, 21)),
+      base1 => std_logic_vector(to_unsigned(BASE1, 22)),
       wprot => wprot,
       mem_addr => mem_addr, mem_rd => mem_rd, mem_wr => mem_wr,
       mem_dout => mem_dout, mem_din => mem_din, mem_ack => mem_ack,

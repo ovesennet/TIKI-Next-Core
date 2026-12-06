@@ -17,7 +17,15 @@ set top [expr {[llength $argv] > 0 ? [lindex $argv 0] : "ks3_hello_top"}]
 set here [file normalize [file dirname [info script]]]
 set root [file normalize [file join $here .. .. ..]]
 set plat [file join $root platform zxnext_ks3]
-set out  [file join $here build $top]
+# optional second argument: generics, e.g. "KEYTEST=1" (output in build/<top>_test)
+set gens [expr {[llength $argv] > 1 ? [lindex $argv 1] : ""}]
+# build.ps1 sends ':' for '=' (vivado.bat would split the argument at '=')
+set gens [string map {: =} $gens]
+if {$gens ne ""} {
+  set out [file join $here build ${top}_test]
+} else {
+  set out [file join $here build $top]
+}
 file mkdir $out
 
 set part xc7a35tcsg324-2
@@ -43,11 +51,15 @@ switch -- $top {
     lappend sources [file join $root rtl common ps2_rx.vhd]
     lappend sources [file join $root rtl tiki tiki_ps2_keymap.vhd]
     lappend sources [file join $root rtl tiki tiki_fdc.vhd]
+    lappend sources [file join $root rtl common spi_master.vhd]
     foreach f {tiki_memdec tiki_video tiki_video_hd tiki100_core} {
       lappend sources [file join $root rtl tiki $f.vhd]
     }
     lappend sources [file join $plat rtl ks3_membrane.vhd]
     lappend sources [file join $plat rtl ks3_tiki_keymap.vhd]
+    lappend sources [file join $plat rtl ks3_sram.vhd]
+    lappend sources [file join $plat rtl ks3_helper.vhd]
+    lappend sources [file join $plat rtl ks3_tiki_system.vhd]
     lappend sources [file join $plat rtl tiki100_top_ks3.vhd]
     lappend xdcs [file join $plat constraints tiki100_top_ks3.xdc]
   }
@@ -60,7 +72,11 @@ foreach f $sources93 { read_vhdl $f }
 foreach f $sources { read_vhdl -vhdl2008 $f }
 foreach f $xdcs { read_xdc $f }
 
-synth_design -top $top -part $part
+if {$gens ne ""} {
+  synth_design -top $top -part $part -generic $gens
+} else {
+  synth_design -top $top -part $part
+}
 opt_design
 place_design
 phys_opt_design

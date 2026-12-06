@@ -62,7 +62,7 @@ architecture sim of tb_tiki100_core is
   signal sysreg   : std_logic_vector(7 downto 0);
 
   signal fd_size0    : std_logic_vector(19 downto 0) := (others => '0');
-  signal fd_mem_addr : std_logic_vector(20 downto 0);
+  signal fd_mem_addr : std_logic_vector(21 downto 0);
   signal fd_mem_rd, fd_mem_wr : std_logic;
   signal fd_mem_dout : std_logic_vector(7 downto 0);
   signal fd_mem_din  : std_logic_vector(7 downto 0) := (others => '0');

@@ -69,6 +69,39 @@ Self-checking, takes a few seconds. Wired as in the Tiki (TRG0/TRG1 every CTC cl
 
 **Result (6 December 2026):** all 20 checks pass.
 
+## `run_netlist.ps1` – test what Vivado builds
+
+```powershell
+./sim/run_netlist.ps1 -Keyboards
+./sim/run_netlist.ps1 -Entity <entity> -Source <file> -Other <files the tb needs> -Tb <testbench>
+```
+
+Synthesizes one entity on its own with Vivado, writes Vivado's netlist of it as VHDL (`write_vhdl -mode funcsim`), and runs an existing self-checking testbench against the netlist with Vivado's simulator (xsim). This catches places where Vivado builds something different from what the VHDL means.
+
+**Result (6 December 2026):** it found a real fault. Vivado 2026.1 built the first `ks3_tiki_keymap` with Tiki Z and '.' always pressed (on the board: Z and '.' did nothing), while the source passed `tb_ks3_keyboard`. After a plainer rewrite both keyboard maps pass as netlists.
+
+## `tb_ks3_system` – the whole KS3 system with an SD card
+
+```powershell
+./sim/run_tb_system.ps1 -DiskA <a.dsk> [-DiskB <b.dsk>] [-RunMs 10000] [-SnapFrames 50] [-Dump]
+```
+
+`ks3_tiki_system` (Tiki core, helper CPU, SRAM arbiter, ROM loader) with the SRAM model and the SD card model. The script builds the firmware (`firmware/build.ps1`) and an SD card image (`tools/mkfatimg.py`: MBR + FAT16, the disks as `TIKI100/A.DSK` and `B.DSK`, plus `-Extra 'PATH=HOSTFILE'` files), preloads the SRAM with the ROM and `TIKIHELP.BIN` as the Next firmware would, and runs with NVC (heap 256 MB). It prints the helper's debug text, the Tiki control register and the drive sizes, and saves the screen as `sys_<n>.png`. `-Dump` writes the card back to `card_after.img` at the end (for checking writes).
+
+**Result (6 December 2026):** the helper starts at 4 ms, finds the card at 14 ms, copies the 400K image in 1.13 s and the 200K image in 0.57 s (about 1.4 ms per 512-byte block, with `INIR`/`OTIR` on the streaming SPI port), and starts the Tiki at 1.72 s. TIKO boots from drive A to its menu (10 s run: about 45 minutes with NVC):
+
+![TIKO booted from an SD card image through the helper CPU](../docs/images/tiko-boot-from-sd-simulation.png)
+
+## `tb_sd_spi` – SPI master and SD card model
+
+```powershell
+./sim/run_tb_sd.ps1
+```
+
+Self-checking, about a second. `sd_card_model.vhd` is a model of an SD card in SPI mode (start-up commands, CMD17 single-block read, CMD24 single-block write, MISO changing 14 ns after the falling SCK edge as the specification allows at most). Its contents come from an image file or a pattern, and can be written back to a file. The testbench drives `spi_master` as the helper firmware will: 80 clocks at 400 kHz with CS high, CMD0, CMD8, CMD55 + ACMD41 until ready, CMD58 to tell SDHC (block addresses) from SDSC (byte addresses, then CMD16), 10 MHz, read a block, write a block, read it back, check the blocks around it. It runs for both card types.
+
+**Result (6 December 2026):** all checks pass for both card types. Sampling MISO on the falling edge instead (a common SPI mistake) is *not* caught: the model's card changes MISO only after the falling edge, so the old bit is still there, just as on real hardware, where it would only cost timing margin.
+
 ## `tb_tiki_fdc` – the floppy controller
 
 ```powershell

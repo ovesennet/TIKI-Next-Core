@@ -22,3 +22,11 @@ platform/*/vivado/build/
 
 # Large PDF scans (remove this line if you want them in git)
 docs/hardware/*.pdf
+
+# Firmware build output (TIKIHELP.BIN is copied to the SD card folder)
+firmware/build/
+
+# Key-test core (diagnosis build, not part of the release)
+platform/zxnext_ks3/sdcard/machines/tikitest/
+# ...and the helper firmware copied there by firmware/build.ps1
+platform/*/sdcard/**/TIKIHELP.BIN

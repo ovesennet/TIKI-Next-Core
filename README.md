@@ -36,7 +36,7 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | ✅ | CTC and interrupts | Z80 CTC with mode 2 interrupts; the monitor's 62.5 Hz keyboard interrupt works on the board |
 | ⬜ | Sound (AY) | |
 | 🔶 | Floppy | FD1767 controller at sector level with disk images; boots TIKO in simulation |
-| ⬜ | Floppy (disk images from SD card) | Next step: the core's own SD card access, menu to pick images |
+| 🔶 | Floppy (disk images from SD card) | Helper CPU reads FAT from the SD card and mounts `TIKI100/A.DSK` / `B.DSK`; boots TIKO in simulation. Not yet tried on the board. Next: writing back and the menu |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
 
 Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)

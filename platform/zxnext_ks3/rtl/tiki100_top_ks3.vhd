@@ -12,10 +12,11 @@
 --         clk_ph   54.0625 MHz   delayed approx. 3 ns, for the VGA colour pins
 --         clk_x5   270.3125 MHz  HDMI serializers
 --
--- Start-up: the Next firmware loads the monitor ROM into SRAM from the SD
--- card (core.cfg: resource=tikirom-2.03w.u10,0, i.e. SRAM page 0). While
--- the Tiki is held in reset, a small loader copies the 8 KB from SRAM into
--- the core's ROM. Then the Tiki starts.
+-- Start-up: the Next firmware loads the monitor ROM (resource=TIKI203W.ROM,0)
+-- and the helper CPU's program (resource=TIKIHELP.BIN,1) into the SRAM.
+-- ks3_tiki_system copies the ROM into the core, then starts the Tiki and the
+-- helper. The helper reads the SD card (FAT) and copies disk images into the
+-- SRAM for the floppy controller.
 --
 -- Video: tiki_video_hd draws the picture from graphics RAM at 1440 x 576,
 -- 50 Hz (CEA-861 mode 29), the same signal on VGA and HDMI. The Tiki picture
@@ -33,7 +34,10 @@
 -- two PS/2 pin pairs, so both pairs have a receiver; the PS/2 lines are only
 -- read, never driven.
 --
--- Not yet connected: sound, floppy, serial ports.
+-- Floppy: disk images from the SD card through the helper CPU (see
+-- ks3_tiki_system, ks3_helper and firmware/).
+--
+-- Not yet connected: sound, serial ports.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -45,7 +49,8 @@ use unisim.vcomponents.all;
 entity tiki100_top_ks3 is
   generic (
     ROM_PAGE    : natural := 0;    -- SRAM page (16 KB) the firmware loads the ROM to
-    VIDEO_FRAME : boolean := false -- white outline on the picture edge (size check)
+    VIDEO_FRAME : boolean := false; -- white outline on the picture edge (size check)
+    KEYTEST     : natural := 0      -- 1: Next keys type their position (diagnosis)
   );
   port (
     clock_50_i    : in    std_logic;
@@ -73,10 +78,15 @@ entity tiki100_top_ks3 is
     hdmi_p_o      : out   std_logic_vector(3 downto 0);
     hdmi_n_o      : out   std_logic_vector(3 downto 0);
 
-    -- Kept inactive
-    flash_cs_n_o  : out   std_logic;
+    -- SD card (SPI)
     sd_cs0_n_o    : out   std_logic;
     sd_cs1_n_o    : out   std_logic;
+    sd_sclk_o     : out   std_logic;
+    sd_mosi_o     : out   std_logic;
+    sd_miso_i     : in    std_logic;
+
+    -- Kept inactive
+    flash_cs_n_o  : out   std_logic;
     keyb_row_o    : out   std_logic_vector(7 downto 0);
     keyb_col_i    : in    std_logic_vector(6 downto 0);
     ps2_clk_io    : inout std_logic;
@@ -106,21 +116,7 @@ architecture rtl of tiki100_top_ks3 is
   signal pix_rst      : std_logic;
   signal btn_sync     : std_logic_vector(2 downto 0) := (others => '1');
 
-  -- clock enables
-  signal ce_div  : unsigned(2 downto 0) := (others => '0');
-  signal ce_cpu  : std_logic := '0';
-
-  -- ROM loader
-  type load_state_t is (L_ADDR, L_WAIT1, L_WAIT2, L_READ, L_DONE);
-  signal load_state : load_state_t := L_ADDR;
-  signal load_idx   : unsigned(12 downto 0) := (others => '0');
-  signal load_done  : std_logic := '0';
-  signal rom_wr     : std_logic := '0';
-  signal rom_addr   : std_logic_vector(12 downto 0) := (others => '0');
-  signal rom_data   : std_logic_vector(7 downto 0) := (others => '0');
-  signal sram_byte_addr : unsigned(21 downto 0);
-
-  signal tiki_reset : std_logic;
+  signal btn_reset  : std_logic;
 
   -- video
   signal ext_addr   : std_logic_vector(13 downto 0);
@@ -211,108 +207,43 @@ begin
     end if;
   end process;
 
-  tiki_reset <= sys_rst or not load_done or not btn_sync(2);
-
-  -- Z80 clock enable: 4 MHz = every 5th clk_sys
-  process (clk_sys)
-  begin
-    if rising_edge(clk_sys) then
-      if ce_div = 4 then
-        ce_div <= (others => '0');
-        ce_cpu <= '1';
-      else
-        ce_div <= ce_div + 1;
-        ce_cpu <= '0';
-      end if;
-    end if;
-  end process;
+  btn_reset <= not btn_sync(2);
 
   ---------------------------------------------------------------------------
-  -- ROM loader: 8 KB from SRAM page ROM_PAGE into the core's ROM
-  -- One byte per 4 clocks (200 ns): address, 2 clocks wait, read.
+  -- The Tiki-100 with the helper CPU, SRAM and SD card
   ---------------------------------------------------------------------------
-  sram_byte_addr <= to_unsigned(ROM_PAGE * 16384, 22) + load_idx;
-
-  process (clk_sys)
-  begin
-    if rising_edge(clk_sys) then
-      rom_wr <= '0';
-      if sys_rst = '1' then
-        load_state <= L_ADDR;
-        load_idx   <= (others => '0');
-        load_done  <= '0';
-        ram_cs_n_o <= '1';
-        ram_oe_n_o <= '1';
-        ram_lb_n_o <= '1';
-        ram_ub_n_o <= '1';
-      else
-        case load_state is
-          when L_ADDR =>
-            ram_addr_o <= std_logic_vector(sram_byte_addr(21 downto 1));
-            ram_cs_n_o <= '0';
-            ram_oe_n_o <= '0';
-            ram_lb_n_o <= '0';
-            ram_ub_n_o <= '0';
-            load_state <= L_WAIT1;
-          when L_WAIT1 =>
-            load_state <= L_WAIT2;
-          when L_WAIT2 =>
-            load_state <= L_READ;
-          when L_READ =>
-            if sram_byte_addr(0) = '0' then
-              rom_data <= ram_data_io(7 downto 0);
-            else
-              rom_data <= ram_data_io(15 downto 8);
-            end if;
-            rom_addr <= std_logic_vector(load_idx);
-            rom_wr   <= '1';
-            if load_idx = 8191 then
-              load_state <= L_DONE;
-            else
-              load_idx   <= load_idx + 1;
-              load_state <= L_ADDR;
-            end if;
-          when L_DONE =>
-            ram_cs_n_o <= '1';
-            ram_oe_n_o <= '1';
-            ram_lb_n_o <= '1';
-            ram_ub_n_o <= '1';
-            load_done  <= '1';
-        end case;
-      end if;
-    end if;
-  end process;
-
-  ram_we_n_o  <= '1';
-  ram_data_io <= (others => 'Z');
-
-  ---------------------------------------------------------------------------
-  -- The Tiki-100
-  ---------------------------------------------------------------------------
-  core : entity work.tiki100_core
-    generic map (EXT_VIDEO => true)
+  system : entity work.ks3_tiki_system
+    generic map (ROM_PAGE => ROM_PAGE)
     port map (
-      clk         => clk_sys,
-      reset       => tiki_reset,
-      ce_pix      => '1',
-      ce_cpu      => ce_cpu,
-      rom_wr      => rom_wr,
-      rom_addr    => rom_addr,
-      rom_data    => rom_data,
-      keys        => tiki_keys,
-      rgb         => open,
-      de          => open,
-      hsync_n     => open,
-      vsync_n     => open,
-      ext_clk     => clk_pix,
-      ext_addr    => ext_addr,
-      ext_q       => ext_q,
-      pal_out     => pal,
-      mode_out    => mode,
-      scroll_out  => scroll,
-      led_grafikk => open,
-      led_lock    => open,
-      sysreg_out  => open
+      clk        => clk_sys,
+      reset      => sys_rst,
+      btn_reset  => btn_reset,
+      keys       => tiki_keys,
+      rgb        => open,
+      de         => open,
+      hsync_n    => open,
+      vsync_n    => open,
+      ext_clk    => clk_pix,
+      ext_addr   => ext_addr,
+      ext_q      => ext_q,
+      pal_out    => pal,
+      mode_out   => mode,
+      scroll_out => scroll,
+      ram_addr   => ram_addr_o,
+      ram_data   => ram_data_io,
+      ram_cs_n   => ram_cs_n_o,
+      ram_oe_n   => ram_oe_n_o,
+      ram_we_n   => ram_we_n_o,
+      ram_lb_n   => ram_lb_n_o,
+      ram_ub_n   => ram_ub_n_o,
+      sd_cs0_n   => sd_cs0_n_o,
+      sd_cs1_n   => sd_cs1_n_o,
+      sd_sck     => sd_sclk_o,
+      sd_mosi    => sd_mosi_o,
+      sd_miso    => sd_miso_i,
+      fd_busy    => open,
+      dbg_wr     => open,
+      dbg_char   => open
     );
 
   ---------------------------------------------------------------------------
@@ -328,6 +259,7 @@ begin
     );
 
   keymap : entity work.ks3_tiki_keymap
+    generic map (KEYTEST => KEYTEST /= 0)
     port map (
       next_keys => next_keys,
       tiki_keys => next_tiki
@@ -433,8 +365,6 @@ begin
   -- Unused hardware: inactive
   ---------------------------------------------------------------------------
   flash_cs_n_o <= '1';
-  sd_cs0_n_o   <= '1';
-  sd_cs1_n_o   <= '1';
   bus_rst_n_io <= 'Z';
   audioext_l_o <= '0';
   audioext_r_o <= '0';

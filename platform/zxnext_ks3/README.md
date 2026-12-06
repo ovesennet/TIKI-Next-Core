@@ -17,13 +17,16 @@ Platform notes: [../../docs/research/zxnext-ks3.md](../../docs/research/zxnext-k
 | `rtl/ks3_vga_ddr.vhd` | VGA output. Each of the 4 pins per colour carries bits 3–0 on the rising edge and bits 7–4 on the falling edge (ODDR). `vgaclk_o` clocks the high bits into the ADV7125, `vgaclkn_o` the low bits into a 74ALVC574. The colour ODDRs run on a copy of the pixel clock delayed approx. 3 ns, for hold time at the DAC. Copied from how `zxnext_top_issue5.vhd` does it |
 | `rtl/ks3_hdmi_out.vhd` | HDMI output: three `tmds_encoder`s (from `rtl/common/`), then either a 10-bit shift register on 5 × the pixel clock with an ODDR (`SERIALIZER => "ODDR"`, fine at 27 MHz), or the FPGA's own 10:1 serializers, two `OSERDESE2` in cascade (`"OSERDES"`, used by the Tiki core at 270 MHz, and needed for 720p at 371 MHz); then `OBUFDS` (TMDS_33). Pairs: 3 = clock, 2 = red, 1 = green, 0 = blue, as in the Next top level. Sends plain DVI (no data islands, so no HDMI audio yet) |
 | `rtl/tiki100_top_ks3.vhd` | **The Tiki-100 core**, see below |
+| `rtl/ks3_tiki_system.vhd` | Everything on the 20 MHz clock: the Tiki core, the helper CPU, the SRAM arbiter and the ROM loader. Used by the top level and directly by `sim/tb/tb_ks3_system.vhd` |
+| `rtl/ks3_sram.vhd` | Byte access to the 4 MB SRAM for three users (ROM loader, helper, floppy controller): reads in 2 clocks, writes in 3 |
+| `rtl/ks3_helper.vhd` | Helper CPU (a T80) that runs `TIKIHELP.BIN` from the SRAM: SD card over SPI, disk images into the SRAM, dirty bitmap of the blocks the Tiki writes. I/O ports listed in the file and in the plan (milestone 7) |
 | `rtl/ks3_membrane.vhd` | Scans the Next keyboard membrane (8 × 7, debounced) |
 | `rtl/ks3_tiki_keymap.vhd` | Next keys → Tiki key matrix, see [Keyboard](#keyboard) |
-| `constraints/tiki100_top_ks3.xdc` | Extra constraints for the Tiki top: SRAM, reset button and keyboard column pins, and the PLL and MMCM clocks declared unrelated |
+| `constraints/tiki100_top_ks3.xdc` | Extra constraints for the Tiki top: SRAM, reset button, keyboard column, PS/2 and SD card pins, and the PLL and MMCM clocks declared unrelated |
 | `rtl/ks3_hello_top.vhd` | "Hello world" test picture on VGA and HDMI, see below |
 | `constraints/tiki100_ks3.xdc` | Only the ports our top levels use, lines copied unchanged from the reference, plus the bitstream settings (SPI x4, 40 MHz config rate). Unused pins float (`UNUSEDPIN PULLNONE`). The clock is constrained to the real 20 ns |
 | `vivado/build.tcl` | Synthesis, place, route, timing check (fails on negative slack) and `core3.bit`. Shortens the first `.bit` header field afterwards, see below |
-| `vivado/build.ps1` | Finds Vivado (`$env:VIVADO`, PATH, or `C:\AMDDesignTools\*`) and runs `build.tcl` |
+| `vivado/build.ps1` | Finds Vivado (`$env:VIVADO`, PATH, or `C:\AMDDesignTools\*`) and runs `build.tcl`. `-Generic "NAME=value"` makes a test build in `build/<top>_test` that is not copied to the SD card folder (e.g. `KEYTEST=1`: every Next key types its own position) |
 
 ## Building
 
@@ -53,6 +56,7 @@ Tested with Vivado 2026.1 and the free Basic Tier licence.
 - **Keyboard build (5 December 2026):** the Next keyboard mapped to the Tiki matrix. On the board no key had any effect, not even B at the floppy prompt. Cause: no CTC, so no interrupts, and the monitor reads the keyboard only in its 62.5 Hz CTC interrupt.
 - **CTC build (6 December 2026):** the Z80 CTC and mode 2 interrupts added. Timing met (WNS +6.4 ns, WHS +0.11 ns). **The keys work on the board (6 December 2026).**
 - **PS/2 build (6 December 2026):** a PS/2 keyboard as well, on both PS/2 pin pairs. Timing met (WNS +6.6 ns, WHS +0.06 ns), 2,795 LUTs, 1,838 flip-flops. Not yet tried on the board.
+- **Floppy from the SD card (6 December 2026):** the helper CPU build. **Works on the board:** TIKO loads from `TIKI100/A.DSK` and runs; the user played a game. On the Next keyboard Z and '.' did nothing and SYMBOL SHIFT + Z gave 'z'. A key-test build (`build.ps1 -Generic "KEYTEST=1"`, every key position types its own character) showed that the scan sees every key in the right place. Simulating Vivado's own netlist of `ks3_tiki_keymap` (`sim/run_netlist.ps1`) then showed the cause: Vivado 2026.1 had built the keymap with Tiki Z and '.' stuck pressed, although the VHDL source passed the same test. Rewritten in a plainer style (no procedure or record variable inside the process); the netlist passes, and the PS/2 keymap's netlist passes too. **On the board (6 December 2026) all keys the user tried work, Z and '.' included.** The Tiki-only keys (F-keys, HJELP, UTVID, BRYT, CTRL, ANGRE, the cursor block) are still to be tried.
 - **VGA (6 December 2026):** the Tiki core works on an LCD VGA monitor (one used with a 486 PC): it accepts 1440 × 576 at 50 Hz and shows the picture correctly.
 
 Expected on the screen: black for approx. 2 seconds (RAM test, ROM checksum and the GRAFIKK lamp blinks, which the Next has no lamp for), then "=== TIKI 100 ===" and "Monitor - ver 2.03 W" at the top left of the picture, as in the boot simulation. With no floppy controller yet, nothing more happens.
@@ -74,14 +78,24 @@ Expected on the screen: black for approx. 2 seconds (RAM test, ROM checksum and 
 | EDIT | ANGRE |
 | GRAPH | GRAFIKK |
 | CAPS LOCK | LOCK |
-| TRUE VIDEO | HTAB (tab) |
+| TRUE VIDEO | HTAB (tab right, →\| in the Tiki's cursor block) |
 | INV VIDEO | UTVID |
 | EXTEND + key (held) | CTRL + key (e.g. EXTEND + C = CTRL-C) |
 | EXTEND + 1 … 6 | F1 … F6 |
-| EXTEND + 7 / 8 / 9 | HJELP / HJEM / VTAB |
+| EXTEND + 7 / 8 / 9 | HJELP / HJEM (↖) / VTAB (tab left, \|← in the Tiki's cursor block) |
 | EXTEND + UP / DOWN | SIDEOPP / SIDENED (page up / down) |
 
 Not mapped: the numeric keypad, and Spectrum symbols the Tiki keyboard does not have (its Norwegian layout has æ ø å instead of `[ \ ] { | }`). The table is a constant in `ks3_tiki_keymap.vhd` and easy to change. Simulated with `sim/run_tb_keyboard.ps1`; works on the board (6 December 2026).
+
+### Floppy disks (first version)
+
+The helper CPU (`rtl/ks3_helper.vhd`, program `TIKIHELP.BIN` from `firmware/`) reads disk images from the SD card when the core starts:
+
+1. Copy `core3.bit`, `core.cfg` (it now has `resource=TIKIHELP.BIN,1`), `TIKIHELP.BIN` and your `TIKI203W.ROM` to `c:/machines/tiki100/`.
+2. Make a folder `TIKI100` in the root of the SD card and put the image for drive A there as `A.DSK` (for example a copy of `tiko_kjerne_v4.01.dsk`), and optionally drive B as `B.DSK`. Sizes: 90K, 200K, 360K, 400K or 800K.
+3. Start the core. The helper looks on card 0 first, then card 1. While it copies the images (about 1 s per 400K) the Tiki is held in reset; then it boots from drive A.
+
+Writes by the Tiki stay in the SRAM for now (lost at power-off): writing back to the card and the on-screen menu for choosing images come next. Without `TIKIHELP.BIN` the Tiki still starts, with no disks.
 
 ### PS/2 keyboard
 
@@ -99,16 +113,48 @@ The mapping is positional, as in MAME: each PC key gives the Tiki key in the sam
 | Backspace | SLETT |
 | Delete | ANGRE |
 | Insert | UTVID |
-| Tab | HTAB |
+| Tab | HTAB (tab right) |
 | Home | HJEM |
 | Page Up / Page Down | SIDEOPP / SIDENED |
 | Arrows | Cursor keys |
 | F1 … F6 | F1 … F6 |
-| F7 / F8 | HJELP / VTAB |
+| F7 / F8 | HJELP / VTAB (tab left) |
 | F9 / F10 | Keypad % / keypad = |
 | Numeric keypad 0–9 . + - * / Enter | The Tiki's numeric keypad |
 
 Not mapped: End, F11, F12, Num Lock, Print Screen, Scroll Lock, Pause, the Windows keys, and the key left of 1. Simulated with `sim/run_tb_ps2.ps1` (every key in the table).
+
+### The Tiki's special keys
+
+Where to find each Tiki key that is not a plain letter or digit, on the Next keyboard and on a PS/2 keyboard (positions on the Tiki keyboard as on the Tiki-100's own key caps):
+
+| Tiki key | On the Tiki keyboard | Next keyboard | PS/2 keyboard |
+|---|---|---|---|
+| CTRL | Left of Q | EXTEND held + the key (EXTEND + C = CTRL-C) | Ctrl |
+| SHIFT | Both sides of the bottom row | CAPS SHIFT | Shift |
+| LOCK | Left of A | CAPS LOCK | Caps Lock |
+| GRAFIKK | Top row, far left | GRAPH | Alt, AltGr |
+| BRYT | Far left of the Q row | BREAK | Esc |
+| ANGRE | Far left of the A row | EDIT | Delete |
+| SLETT | Top row, far right | DELETE | Backspace |
+| UTVID | Top row, left of SLETT | INV VIDEO | Insert |
+| HJELP | Right end of the Q row | EXTEND + 7 | F7 |
+| RETUR | Right edge | ENTER | Enter |
+| F1–F6 | Block above the cursor keys | EXTEND + 1 … 6 | F1–F6 |
+| ↑ ↓ ← → | Cursor block | Cursor keys | Arrow keys |
+| HJEM (↖) | Middle of the cursor block | EXTEND + 8 | Home |
+| SIDEOPP / SIDENED (⇑ ⇓) | Top row of the cursor block | EXTEND + UP / DOWN | Page Up / Page Down |
+| VTAB (tab left, \|←) | Bottom row of the cursor block | EXTEND + 9 | F8 |
+| HTAB (tab right, →\|) | Bottom row of the cursor block | TRUE VIDEO | Tab |
+| < > | Left of Z | SYMBOL SHIFT + R / T | The key left of Z (ISO keyboards) |
+| Æ Ø Å | Right of L (Ø, Æ) and P (Å) | SYMBOL SHIFT + A / S / D (with CAPS SHIFT: capitals) | Æ Ø Å (Norwegian layout) |
+| @ \` | Right of + | SYMBOL SHIFT + 2 (@) | The key left of Backspace |
+| ^ \| | Right of Å | SYMBOL SHIFT + H (^) | The key right of Å |
+| ' * | Right of Æ | SYMBOL SHIFT + 7 (') / B (*) | The key right of Æ |
+| Numeric keypad 0–9 . + − * / ENTER | Right block | Not available | Numeric keypad |
+| Keypad % and = | Right block | Not available | F9 / F10 |
+
+**Tested on the board (6 December 2026):** letters, digits, punctuation and SYMBOL SHIFT symbols on the Next keyboard. Not yet: the special keys in this table, and the PS/2 keyboard.
 
 ## `ks3_hello_top`: test picture
 

@@ -206,3 +206,11 @@ set_property PACKAGE_PIN L6 [get_ports ps2_pin6_io]
 set_property PACKAGE_PIN M6 [get_ports ps2_pin2_io]
 set_property IOSTANDARD LVCMOS33 [get_ports {ps2_clk_io ps2_data_io ps2_pin6_io ps2_pin2_io}]
 set_property PULLUP true [get_ports {ps2_clk_io ps2_data_io ps2_pin6_io ps2_pin2_io}]
+
+# SD card SPI (the chip selects are in tiki100_ks3.xdc)
+set_property PACKAGE_PIN M1 [get_ports sd_sclk_o]
+set_property PACKAGE_PIN M2 [get_ports sd_mosi_o]
+set_property PACKAGE_PIN L1 [get_ports sd_miso_i]
+set_property IOSTANDARD LVTTL [get_ports {sd_sclk_o sd_mosi_o sd_miso_i}]
+set_property DRIVE 4 [get_ports {sd_sclk_o sd_mosi_o}]
+set_property PULLUP true [get_ports sd_miso_i]

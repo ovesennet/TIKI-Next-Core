@@ -1,0 +1,222 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 Tommy Ovesen
+-- ============================================================================
+-- ks3_tiki_system.vhd  -  Everything on the 20 MHz system clock
+--
+-- The Tiki-100 core, the helper CPU (SD card and disk images), the SRAM
+-- arbiter and the ROM loader. The top level adds clocks, video output and the
+-- keyboards; testbenches use this entity directly with SRAM and SD card
+-- models.
+--
+-- Start-up: the ROM loader copies the 8 KB monitor ROM from SRAM page
+-- ROM_PAGE into the core while the Tiki and the helper are held in reset.
+-- Then both start. The helper can pause the Tiki or hold it in reset.
+--
+-- SRAM map: see ks3_helper.vhd and the plan (milestone 7).
+-- ============================================================================
+
+library ieee;
+use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
+
+entity ks3_tiki_system is
+  generic (
+    ROM_PAGE : natural := 0;
+    BASE_A   : natural := 16#100000#;
+    BASE_B   : natural := 16#200000#
+  );
+  port (
+    clk        : in    std_logic;                     -- 20 MHz
+    reset      : in    std_logic;
+    btn_reset  : in    std_logic;                     -- restart the Tiki (synchronous, 1 = pressed)
+
+    keys       : in    std_logic_vector(12*8-1 downto 0);
+
+    -- video
+    rgb        : out   std_logic_vector(7 downto 0);
+    de         : out   std_logic;
+    hsync_n    : out   std_logic;
+    vsync_n    : out   std_logic;
+    ext_clk    : in    std_logic;
+    ext_addr   : in    std_logic_vector(13 downto 0);
+    ext_q      : out   std_logic_vector(15 downto 0);
+    pal_out    : out   std_logic_vector(127 downto 0);
+    mode_out   : out   std_logic_vector(7 downto 0);
+    scroll_out : out   std_logic_vector(7 downto 0);
+
+    -- SRAM
+    ram_addr   : out   std_logic_vector(20 downto 0);
+    ram_data   : inout std_logic_vector(15 downto 0);
+    ram_cs_n   : out   std_logic;
+    ram_oe_n   : out   std_logic;
+    ram_we_n   : out   std_logic;
+    ram_lb_n   : out   std_logic;
+    ram_ub_n   : out   std_logic;
+
+    -- SD card
+    sd_cs0_n   : out   std_logic;
+    sd_cs1_n   : out   std_logic;
+    sd_sck     : out   std_logic;
+    sd_mosi    : out   std_logic;
+    sd_miso    : in    std_logic;
+
+    fd_busy    : out   std_logic;
+    dbg_wr     : out   std_logic;
+    dbg_char   : out   std_logic_vector(7 downto 0)
+  );
+end entity;
+
+architecture rtl of ks3_tiki_system is
+  -- ROM loader
+  signal load_idx  : unsigned(12 downto 0) := (others => '0');
+  signal load_done : std_logic := '0';
+  signal load_req  : std_logic := '0';
+  signal load_ack  : std_logic;
+  signal rom_wr    : std_logic := '0';
+  signal rom_addr  : std_logic_vector(12 downto 0) := (others => '0');
+
+  -- SRAM users
+  signal rdata     : std_logic_vector(7 downto 0);
+  signal h_req, h_we, h_ack : std_logic;
+  signal h_addr    : std_logic_vector(21 downto 0);
+  signal h_wdata   : std_logic_vector(7 downto 0);
+  signal f_rd, f_wr, f_ack : std_logic;
+  signal f_addr    : std_logic_vector(21 downto 0);
+  signal f_wdata   : std_logic_vector(7 downto 0);
+  signal f_wr_done : std_logic;
+
+  -- control
+  signal ce_div    : natural range 0 to 4 := 0;
+  signal ce_cpu    : std_logic := '0';
+  signal tiki_rst  : std_logic;
+  signal h_rst     : std_logic;
+  signal pause, hold : std_logic;
+  signal size_a, size_b : std_logic_vector(19 downto 0);
+  signal wprot     : std_logic_vector(1 downto 0);
+  signal sd_cs_n   : std_logic_vector(1 downto 0);
+begin
+
+  ---------------------------------------------------------------------------
+  -- ROM loader: 8 KB from SRAM page ROM_PAGE into the core's ROM
+  ---------------------------------------------------------------------------
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      rom_wr <= '0';
+      if reset = '1' then
+        load_idx  <= (others => '0');
+        load_done <= '0';
+        load_req  <= '0';
+      elsif load_done = '0' then
+        if load_req = '0' then
+          load_req <= '1';
+        elsif load_ack = '1' then
+          load_req <= '0';
+          rom_addr <= std_logic_vector(load_idx);
+          rom_wr   <= '1';
+          if load_idx = 8191 then
+            load_done <= '1';
+          else
+            load_idx <= load_idx + 1;
+          end if;
+        end if;
+      end if;
+    end if;
+  end process;
+
+  ---------------------------------------------------------------------------
+  -- SRAM
+  ---------------------------------------------------------------------------
+  sram : entity work.ks3_sram
+    port map (
+      clk => clk, reset => reset,
+      p0_req => load_req,
+      p0_addr => std_logic_vector(to_unsigned(ROM_PAGE * 16384, 22) + resize(load_idx, 22)),
+      p0_ack => load_ack,
+      p1_req => h_req, p1_we => h_we, p1_addr => h_addr, p1_wdata => h_wdata, p1_ack => h_ack,
+      p2_req => f_rd or f_wr, p2_we => f_wr, p2_addr => f_addr, p2_wdata => f_wdata,
+      p2_ack => f_ack,
+      rdata => rdata,
+      ram_addr => ram_addr, ram_data => ram_data, ram_cs_n => ram_cs_n,
+      ram_oe_n => ram_oe_n, ram_we_n => ram_we_n, ram_lb_n => ram_lb_n,
+      ram_ub_n => ram_ub_n);
+
+  f_wr_done <= f_ack and f_wr;
+
+  ---------------------------------------------------------------------------
+  -- The Tiki-100: 4 MHz (every 5th clock), stopped while paused
+  ---------------------------------------------------------------------------
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if ce_div = 4 then
+        ce_div <= 0;
+        ce_cpu <= not pause;
+      else
+        ce_div <= ce_div + 1;
+        ce_cpu <= '0';
+      end if;
+    end if;
+  end process;
+
+  tiki_rst <= reset or not load_done or btn_reset or hold;
+
+  core : entity work.tiki100_core
+    generic map (EXT_VIDEO => true)
+    port map (
+      clk         => clk,
+      reset       => tiki_rst,
+      ce_pix      => '1',
+      ce_cpu      => ce_cpu,
+      rom_wr      => rom_wr,
+      rom_addr    => rom_addr,
+      rom_data    => rdata,
+      keys        => keys,
+      rgb         => rgb,
+      de          => de,
+      hsync_n     => hsync_n,
+      vsync_n     => vsync_n,
+      ext_clk     => ext_clk,
+      ext_addr    => ext_addr,
+      ext_q       => ext_q,
+      pal_out     => pal_out,
+      mode_out    => mode_out,
+      scroll_out  => scroll_out,
+      fd_size0    => size_a,
+      fd_size1    => size_b,
+      fd_base0    => std_logic_vector(to_unsigned(BASE_A, 22)),
+      fd_base1    => std_logic_vector(to_unsigned(BASE_B, 22)),
+      fd_wprot    => wprot,
+      fd_mem_addr => f_addr,
+      fd_mem_rd   => f_rd,
+      fd_mem_wr   => f_wr,
+      fd_mem_dout => f_wdata,
+      fd_mem_din  => rdata,
+      fd_mem_ack  => f_ack,
+      fd_busy     => fd_busy,
+      led_grafikk => open,
+      led_lock    => open,
+      sysreg_out  => open
+    );
+
+  ---------------------------------------------------------------------------
+  -- Helper CPU
+  ---------------------------------------------------------------------------
+  h_rst <= reset or not load_done;
+
+  helper : entity work.ks3_helper
+    generic map (BASE_A => BASE_A, BASE_B => BASE_B)
+    port map (
+      clk => clk, reset => h_rst,
+      mem_req => h_req, mem_we => h_we, mem_addr => h_addr, mem_wdata => h_wdata,
+      mem_rdata => rdata, mem_ack => h_ack,
+      sd_cs_n => sd_cs_n, sd_sck => sd_sck, sd_mosi => sd_mosi, sd_miso => sd_miso,
+      size_a => size_a, size_b => size_b, wprot => wprot,
+      fdc_wr => f_wr_done, fdc_addr => f_addr,
+      tiki_pause => pause, tiki_reset => hold,
+      dbg_wr => dbg_wr, dbg_char => dbg_char);
+
+  sd_cs0_n <= sd_cs_n(0);
+  sd_cs1_n <= sd_cs_n(1);
+
+end architecture;

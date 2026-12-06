@@ -36,6 +36,12 @@
 --
 -- Not mapped: the numeric keypad, and the Spectrum symbols the Tiki keyboard
 -- does not have (the Norwegian layout has æ ø å instead of [ \ ] { | }).
+--
+-- KEYTEST = true (diagnosis only): every Next key position types its own
+-- character, with no SHIFT / SYMBOL / EXTEND logic: position row*7 + col
+-- 0-24 = a-y, 25-34 = 0-9, 35-55 = A-U (letter + SHIFT). 'z' and '.' are not
+-- used, so a fault on the Tiki side can not hide a key. ENTER stays ENTER
+-- (TIKO's menu needs it).
 -- ============================================================================
 
 library ieee;
@@ -43,6 +49,9 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity ks3_tiki_keymap is
+  generic (
+    KEYTEST : boolean := false
+  );
   port (
     next_keys : in  std_logic_vector(55 downto 0);    -- Next: row*7 + col
     tiki_keys : out std_logic_vector(12*8-1 downto 0)  -- Tiki: col*8 + bit
@@ -199,21 +208,26 @@ architecture rtl of ks3_tiki_keymap is
     (T_LEFT, T_LEFT, F, NONE), (T_DOWN, T_DOWN, F, T_PGDN)
   );
 
+  -- KEYTEST: Tiki key and SHIFT for each Next key position
+  type test_t is array (0 to 55) of natural;
+  constant TEST_KEY : test_t := (
+    T_A, T_B, T_C, T_D, T_E, T_F, T_G, T_H, T_I, T_J, T_K, T_L, T_M, T_N,
+    T_O, T_P, T_Q, T_R, T_S, T_T, T_U, T_V, T_W, T_X, T_Y,
+    T_0, T_1, T_2, T_3, T_4, T_5, T_6, T_7, T_8, T_9,
+    T_A, T_B, T_C, T_D, T_E, T_F, T_G, T_H, T_I, T_J, T_K, T_L, T_M, T_N,
+    T_O, T_P, T_Q, T_R, T_S, T_T, T_U);
+
 begin
 
+  -- Written without a procedure or record variables inside the process:
+  -- Vivado 2026.1 built the earlier form with Z and '.' stuck pressed
+  -- (found by simulating its netlist). Indices are kept in range with mod 96.
   process (next_keys)
     variable t        : std_logic_vector(12*8-1 downto 0);
     variable caps, sym, ext : boolean;
     variable shift    : boolean;   -- SHIFT asked for by a symbol
     variable ctrl     : boolean;   -- CTRL from EXTEND + an ordinary key
-    variable e        : entry_t;
-
-    procedure press(k : natural) is
-    begin
-      if k /= NONE then
-        t(k) := '1';
-      end if;
-    end procedure;
+    variable pk       : boolean;   -- an ordinary key is pressed
   begin
     t     := (others => '0');
     caps  := next_keys(N_CAPS) = '1';
@@ -223,36 +237,34 @@ begin
     ctrl  := false;
 
     for k in 0 to 55 loop
-      e := KEYMAP(k);
-      if next_keys(k) = '1' and e.plain /= NONE then
-        if ext and e.ext /= NONE then
-          press(e.ext);                       -- F-keys etc.
-        elsif sym and e.sym /= NONE then
-          press(e.sym);                       -- symbol
-          if e.sshift then
-            shift := true;
-          end if;
-        elsif not sym then
-          press(e.plain);
-          if ext then
-            ctrl := true;                     -- EXTEND + key = CTRL + key
-          end if;
+      pk := next_keys(k) = '1' and KEYMAP(k).plain < 96;
+      if pk and ext and KEYMAP(k).ext < 96 then
+        t(KEYMAP(k).ext mod 96) := '1';           -- F-keys etc.
+      elsif pk and sym and KEYMAP(k).sym < 96 then
+        t(KEYMAP(k).sym mod 96) := '1';           -- symbol
+        if KEYMAP(k).sshift then
+          shift := true;
+        end if;
+      elsif pk and not sym then
+        t(KEYMAP(k).plain mod 96) := '1';
+        if ext then
+          ctrl := true;                           -- EXTEND + key = CTRL + key
         end if;
       end if;
     end loop;
 
     -- the Next's own ; " , . keys
     if next_keys(N_SEMI) = '1' then
-      press(T_COMMA); shift := true;
+      t(T_COMMA) := '1'; shift := true;
     end if;
     if next_keys(N_QUOTE) = '1' then
-      press(T_2); shift := true;
+      t(T_2) := '1'; shift := true;
     end if;
     if next_keys(N_COMMA) = '1' then
-      press(T_COMMA);
+      t(T_COMMA) := '1';
     end if;
     if next_keys(N_DOT) = '1' then
-      press(T_DOT);
+      t(T_DOT) := '1';
     end if;
 
     -- SHIFT: CAPS SHIFT, or a symbol that needs it. With SYMBOL SHIFT held,
@@ -264,6 +276,22 @@ begin
     end if;
     if ctrl then
       t(T_CTRL) := '1';
+    end if;
+
+    if KEYTEST then
+      t := (others => '0');
+      for k in 0 to 55 loop
+        if next_keys(k) = '1' then
+          if k = 6*7+0 then
+            t(T_RETUR) := '1';               -- ENTER stays ENTER
+          else
+            t(TEST_KEY(k)) := '1';
+            if k >= 35 then
+              t(T_SHIFT) := '1';
+            end if;
+          end if;
+        end if;
+      end loop;
     end if;
 
     tiki_keys <= t;
