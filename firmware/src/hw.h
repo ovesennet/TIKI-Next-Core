@@ -34,7 +34,7 @@ __sfr __at 0x50 OSD_ADDR_LO;  /* text address: row * 64 + column */
 __sfr __at 0x51 OSD_ADDR_HI;
 __sfr __at 0x52 OSD_DATA;     /* write a character, address + 1 */
 __sfr __at 0x53 OSD_SHOW;     /* bit 0: show the text window */
-__sfr __at 0x6C MENU_BTN;     /* bit 0: side button or F12 */
+__sfr __at 0x6C MENU_BTN;     /* bit 0: DRIVE side button or F12, bit 1: NMI side button or F11 */
 __sfr __at 0xFE HW_VERSION;
 __sfr __at 0xFF DEBUG_OUT;
 

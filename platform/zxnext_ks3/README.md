@@ -94,7 +94,8 @@ The helper CPU (`rtl/ks3_helper.vhd`, program `TIKIHELP.BIN` from `firmware/`) r
 1. Copy `core3.bit`, `core.cfg` (it now has `resource=TIKIHELP.BIN,1`), `TIKIHELP.BIN` and your `TIKI203W.ROM` to `c:/machines/tiki100/`.
 2. Put your `.dsk` images anywhere on either SD card (sizes 90K, 200K, 360K, 400K or 800K).
 3. Start the core. The first time, with no settings file yet, it looks for `TIKI100/A.DSK` and `TIKI100/B.DSK`. While it copies the images (about 1 s per 400K) the Tiki is held in reset; then it boots from drive A.
-4. **Disk menu:** press either side button of the Next (or F12 on a PS/2 keyboard). The Tiki pauses and a window shows drives A and B. Cursor up/down to move, RETUR to choose, BRYT (BREAK, or Esc on PS/2) to go back or close. "Choose an image" opens a file browser over both cards (`0:` and `1:`), with folders and the `.dsk` files of the five sizes; `..` goes up. There are also eject, write protect on/off and reset the Tiki. The images chosen are saved in `machines/tiki100/TIKI100.CFG` and inserted again at the next start. **Tried on the board (6 December 2026):** the menu opened with the side button; images were chosen for both drives, ejected, the menu closed and the Tiki was reset from it.
+4. **Disk menu:** press the DRIVE side button of the Next (or F12 on a PS/2 keyboard). The Tiki pauses and a window shows drives A and B. Cursor up/down to move, RETUR to choose, BRYT (BREAK, or Esc on PS/2) to go back or close. "Choose an image" opens a file browser over both cards (`0:` and `1:`), with folders and the `.dsk` files of the five sizes; `..` goes up. There are also eject, write protect on/off and reset the Tiki. The images chosen are saved in `machines/tiki100/TIKI100.CFG` and inserted again at the next start.
+5. **Key help:** press the NMI side button (or F11 on a PS/2 keyboard), also from inside the menu. A page lists where the Tiki's own keys are on the Next keyboard and on a PS/2 keyboard (the table in [The Tiki's special keys](#the-tikis-special-keys)). Any key or button goes back. **Tried on the board (6 December 2026):** the menu opened with the side button; images were chosen for both drives, ejected, the menu closed and the Tiki was reset from it.
 
 **Writing back (firmware version 2):** what the Tiki writes to a disk is written into the `.dsk` file on the card 1 second after its last disk write. Wait a couple of seconds after the Tiki has finished writing before switching off, as with a real disk. Make the image file read-only (on the PC) to mount it write-protected. Keep copies of images you care about. **Tried on the board (6 December 2026):** files created, renamed and deleted in TIKO were still there after switching off and on.
 
@@ -156,6 +157,8 @@ Where to find each Tiki key that is not a plain letter or digit, on the Next key
 | ' * | Right of Æ | SYMBOL SHIFT + 7 (') / B (*) | The key right of Æ |
 | Numeric keypad 0–9 . + − * / ENTER | Right block | Not available | Numeric keypad |
 | Keypad % and = | Right block | Not available | F9 / F10 |
+| (disk menu) | – | DRIVE side button | F12 |
+| (key help page) | – | NMI side button | F11 |
 
 **Tested on the board (6 December 2026):** letters, digits, punctuation and SYMBOL SHIFT symbols on the Next keyboard. Not yet: the special keys in this table, and the PS/2 keyboard.
 

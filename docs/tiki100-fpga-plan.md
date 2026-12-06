@@ -227,7 +227,7 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
 
        | Part | What |
        |---|---|
-       | Opening | Either Next side button (NMI buttons, pins T9 / T8) or F12 on a PS/2 keyboard. The Tiki is paused while the menu is open and sees no keys from it. |
+       | Opening | The DRIVE side button (DivMMC, pin T9) or F12 on a PS/2 keyboard. The Tiki is paused while the menu is open and sees no keys from it. **Added 7 December 2026:** the NMI side button (Multiface, pin T8) or F11 opens a key help page (helper port 6C bit 1). |
        | Picture | A text window of 48 × 24 characters (8 × 8 font shown at 2×, so 768 × 384 pixels) over the middle of the HDMI/VGA picture: white on blue, a highlighted line for the cursor. `rtl/common/osd_text.vhd` draws it from a text buffer (dual-clock block RAM, written by the helper) and a font ROM; the top level mixes it into the picture after `tiki_video_hd`. Font: font8x8 by Daniel Hepper (public domain). |
        | Keys | The helper reads the Tiki key matrix (Next and PS/2 keyboards together): cursor up/down, RETUR to choose, BRYT (BREAK / Esc) to go back, letters as shortcuts. |
        | Two cards | FatFs with two volumes: `0:` is SD card 0, `1:` is SD card 1, both mounted if present, so images can come from either card. |

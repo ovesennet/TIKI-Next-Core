@@ -11,10 +11,11 @@ build.ps1      Builds build/TIKIHELP.BIN and copies it to the SD card folder
 
 The program runs at 0000–9FFF (code, from 0080) with its data at A000 and the stack below C000; C000–FFFF is the window onto the SRAM pages (see `hw.h`). The SRAM area is loaded by the Next firmware from `machines/tiki100/TIKIHELP.BIN` (`resource=TIKIHELP.BIN,1` in `core.cfg`). `main.c` checks the hardware version (port FE) against its own.
 
-**What it does now (version 3):**
+**What it does now (version 4):**
 
 - Mounts both SD cards (FatFs volumes `0:` and `1:`), then inserts the images named in `machines/tiki100/TIKI100.CFG` (else `TIKI100/A.DSK` and `B.DSK`) while the Tiki is held in reset, then starts the Tiki. A file that can not be opened for writing (read-only) is mounted write-protected.
-- **Disk menu** (`menu.c`, `osd.c`, `keys.c`): opened with a Next side button or F12. Drives A and B with their images; choose an image (file browser over both cards: folders and `.dsk` files of the five sizes), eject, write protect on/off, reset the Tiki, close. Keys: cursor up/down, SIDEOPP/SIDENED, RETUR, BRYT (back / close). Changing an image writes back the old one first and saves the settings file.
+- **Key help page** (version 4): opened with the NMI side button or F11 (also from the menu); the Tiki's own keys on the Next and PS/2 keyboards. Any key or button closes it.
+- **Disk menu** (`menu.c`, `osd.c`, `keys.c`): opened with the DRIVE side button or F12. Drives A and B with their images; choose an image (file browser over both cards: folders and `.dsk` files of the five sizes), eject, write protect on/off, reset the Tiki, close. Keys: cursor up/down, SIDEOPP/SIDENED, RETUR, BRYT (back / close). Changing an image writes back the old one first and saves the settings file.
 - **Writing back:** every byte the Tiki's floppy controller writes marks its 512-byte block in the dirty bitmap (hardware). When the FDC has written nothing for 1 second, the helper copies the marked blocks from the SRAM into the image file (`f_lseek` + `f_write` straight from the SRAM window) and calls `f_sync`. A block the Tiki writes again meanwhile is marked again and copied in the next round.
 
 Source files: `main.c` (start-up, write-back loop, menu button), `disk.c` (images, write-back, settings), `menu.c`, `osd.c`, `keys.c`, `sd.c`, `diskio.c`.

@@ -111,6 +111,8 @@ python tools/mkwritetest.py sim/out/wtest.dsk --expect sim/out/wtest_expect.dsk
 
 **Disk menu (6 December 2026):** `-MenuTest` presses the menu button and keys from the testbench and prints the menu's text window after every step (`>` marks a highlighted row). Script: open the menu, RETUR (browser in `0:/TIKI100`), RETUR on `..` (card root), down twice, RETUR (`Disks`), down, RETUR (`T200 test.dsk`), BRYT. Result: every screen as intended, drive A changed to the 200K image ("Loading ...", 204800 bytes), the menu closed and the Tiki resumed; `machines/tiki100/TIKI100.CFG` on the card holds `A=0:/Disks/T200 test.dsk`. `-Generics '-gHELP_TRACE_MS=100'` reports the helper's program counter (found a slow-SPI fault this way).
 
+**Key help page (7 December 2026):** `-Generics '-gHELP_TEST=true','-gMENU_AT_MS=1300'` presses the help button after start-up, prints the page, then presses SPACE: the page shows the 22 keys, the Tiki is paused while it is up and runs again after the key.
+
 ```powershell
 ./sim/run_tb_system.ps1 -DiskA <tiko.dsk> -RunMs 8000 -SnapFrames 100000 -Dump -MenuTest `
     -Extra 'Disks/T200 test.dsk=<t200.dsk>', 'machines/tiki100/core.cfg=<core.cfg>'

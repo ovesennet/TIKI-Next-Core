@@ -64,6 +64,7 @@ entity ks3_tiki_system is
 
     -- menu
     menu_btn   : in    std_logic := '0';
+    help_btn   : in    std_logic := '0';
     osd_we     : out   std_logic;
     osd_addr   : out   std_logic_vector(10 downto 0);
     osd_data   : out   std_logic_vector(7 downto 0);
@@ -225,7 +226,7 @@ begin
       size_a => size_a, size_b => size_b, wprot => wprot,
       fdc_wr => f_wr_done, fdc_addr => f_addr,
       tiki_pause => pause, tiki_reset => hold, keys_block => keys_block,
-      keys => keys, menu_btn => menu_btn,
+      keys => keys, menu_btn => menu_btn, help_btn => help_btn,
       osd_we => osd_we, osd_addr => osd_addr, osd_data => osd_data, osd_show => osd_show,
       dbg_wr => dbg_wr, dbg_char => dbg_char);
 

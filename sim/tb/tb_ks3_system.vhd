@@ -38,7 +38,8 @@ entity tb_ks3_system is
     MENU_TEST   : boolean := false;
     MENU_AT_MS  : natural := 2000;
     HELP_TRACE_MS : natural := 0;
-    HOLD_KEY    : natural := 127     -- Tiki key held from the start (127 = none)
+    HOLD_KEY    : natural := 127;    -- Tiki key held from the start (127 = none)
+    HELP_TEST   : boolean := false   -- at MENU_AT_MS: help button, then a key
   );
 end entity;
 
@@ -62,6 +63,7 @@ architecture sim of tb_ks3_system is
 
   signal keys     : std_logic_vector(95 downto 0) := (others => '0');
   signal menu_btn : std_logic := '0';
+  signal help_btn : std_logic := '0';
   signal osd_we, osd_show : std_logic;
   signal osd_addr : std_logic_vector(10 downto 0);
   signal osd_data : std_logic_vector(7 downto 0);
@@ -83,7 +85,7 @@ begin
       sd_cs0_n => sd_cs0_n, sd_cs1_n => sd_cs1_n, sd_sck => sd_sck,
       sd_mosi => sd_mosi, sd_miso => sd_miso,
       fd_busy => open, dbg_wr => dbg_wr, dbg_char => dbg_char,
-      menu_btn => menu_btn, osd_we => osd_we, osd_addr => osd_addr,
+      menu_btn => menu_btn, help_btn => help_btn, osd_we => osd_we, osd_addr => osd_addr,
       osd_data => osd_data, osd_show => osd_show);
 
   -- scripted menu visit (MENU_TEST)
@@ -107,6 +109,17 @@ begin
   begin
     if HOLD_KEY < 96 then
       keys(HOLD_KEY mod 96) <= '1';
+    end if;
+    if HELP_TEST then
+      wait for MENU_AT_MS * 1 ms;
+      report "help test: help button" severity note;
+      help_btn <= '1';
+      wait for 100 ms;
+      help_btn <= '0';
+      wait for 300 ms;
+      wait until rising_edge(clk); print_osd <= true; wait until rising_edge(clk); print_osd <= false;
+      tap(0 * 8 + 4, "SPACE (close the help page)");
+      wait;
     end if;
     if not MENU_TEST then
       wait;

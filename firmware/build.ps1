@@ -33,7 +33,7 @@ try {
     }
     & $sdcc -mz80 --no-std-crt0 --code-loc 0x0080 --data-loc 0xA000 -o tikihelp.ihx @rels
     if ($LASTEXITCODE) { throw 'link failed' }
-    & $mkbin -p tikihelp.ihx TIKIHELP.BIN
+    & $mkbin -s 49152 -p tikihelp.ihx TIKIHELP.BIN
     if ($LASTEXITCODE) { throw 'makebin failed' }
     $size = (Get-Item TIKIHELP.BIN).Length
     if ($size -gt 0xA000) { throw "TIKIHELP.BIN is $size bytes: the code reaches the data area at A000" }

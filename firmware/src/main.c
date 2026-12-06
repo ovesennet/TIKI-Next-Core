@@ -10,14 +10,15 @@
  * Then, in a loop:
  *   - writing back: when the FDC has written nothing for WRITE_BACK_MS, the
  *     blocks it wrote are copied from the SRAM into the image files
- *   - the menu button (a Next side button or F12) opens the disk menu
+ *   - the menu button (DRIVE side button or F12) opens the disk menu, the
+ *     help button (NMI side button or F11) the key help page
  */
 #include <stdint.h>
 #include "hw.h"
 #include "disk.h"
 #include "menu.h"
 
-#define FW_VERSION    3
+#define FW_VERSION    4
 #define WRITE_BACK_MS 1000
 
 void dbg_puts(const char *s)
@@ -52,7 +53,7 @@ static void write_back_all(void)
 
 void main(void)
 {
-    uint8_t wcount_last, btn, btn_prev;
+    uint8_t wcount_last, btn, btn_prev, hbtn, hbtn_prev;
     uint8_t pending = 0;
     uint16_t last_change, now;
 
@@ -72,6 +73,7 @@ void main(void)
     wcount_last = FDC_WCOUNT;
     last_change = ms_now();
     btn_prev = MENU_BTN & 1;
+    hbtn_prev = (MENU_BTN >> 1) & 1;
     for (;;) {
         now = ms_now();
         if (FDC_WCOUNT != wcount_last) {
@@ -91,5 +93,13 @@ void main(void)
             btn = MENU_BTN & 1;
         }
         btn_prev = btn;
+        hbtn = (MENU_BTN >> 1) & 1;
+        if (hbtn && !hbtn_prev) {
+            dbg_puts("help\n");
+            help_open();
+            hbtn = (MENU_BTN >> 1) & 1;
+            btn_prev = MENU_BTN & 1;
+        }
+        hbtn_prev = hbtn;
     }
 }

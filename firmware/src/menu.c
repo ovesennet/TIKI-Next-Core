@@ -7,7 +7,10 @@
  * (choose an image, eject, write protect, reset the Tiki, close). The file
  * browser lists the cards, folders and .dsk files of the five image sizes.
  * Keys: cursor up/down and SIDEOPP/SIDENED to move, RETUR to choose, BRYT to
- * go back. The menu button (side button or F12) closes the menu too.
+ * go back. The menu button (DRIVE side button or F12) closes the menu too.
+ *
+ * Key help page (NMI side button or F11, also from the menu): where the
+ * Tiki's own keys are on the Next keyboard and on a PS/2 keyboard.
  */
 #include <string.h>
 #include "menu.h"
@@ -21,13 +24,21 @@
 #define LIST_ROWS 19
 
 static char line[OSD_COLS + 1];
-static uint8_t btn_prev;
+static uint8_t btn_prev, hbtn_prev;
 
 /* the menu button was pressed (not held) */
 static uint8_t button(void)
 {
     uint8_t b = MENU_BTN & 1, edge = b && !btn_prev;
     btn_prev = b;
+    return edge;
+}
+
+/* the help button was pressed (not held) */
+static uint8_t help_button(void)
+{
+    uint8_t b = (MENU_BTN >> 1) & 1, edge = b && !hbtn_prev;
+    hbtn_prev = b;
     return edge;
 }
 
@@ -241,6 +252,69 @@ static uint8_t browse(uint8_t drive)
 }
 
 /*---------------------------------------------------------------------------
+ * Key help page
+ *-------------------------------------------------------------------------*/
+
+/* columns: Tiki key (12), Next keyboard (18), PS/2 keyboard; code page 437:
+   91 ae, 9B oe, 86 aa, 92 AE, 8F AA */
+static const char *const help_lines[] = {
+    "CTRL        EXTEND + key      Ctrl",
+    "GRAFIKK     GRAPH             Alt, AltGr",
+    "LOCK        CAPS LOCK         Caps Lock",
+    "BRYT        BREAK             Esc",
+    "ANGRE       EDIT              Delete",
+    "SLETT       DELETE            Backspace",
+    "UTVID       INV VIDEO         Insert",
+    "HJELP       EXTEND + 7        F7",
+    "F1 - F6     EXTEND + 1 - 6    F1 - F6",
+    "HJEM        EXTEND + 8        Home",
+    "SIDEOPP/NED EXTEND + Up/Down  Page Up/Down",
+    "VTAB  |<-   EXTEND + 9        F8",
+    "HTAB  ->|   TRUE VIDEO        Tab",
+    "< >         SYM + R / T       < > key",
+    "\x91" " \x9B" " \x86" "       SYM + A / S / D   \x91" " \x9B" " \x86" " keys",
+    "@           SYM + 2           left of Bksp",
+    "^           SYM + H           right of \x8F",
+    "'  *        SYM + 7 / B       right of \x92",
+    "Keypad      -                 Numeric keypad",
+    "Keypad % =  -                 F9 / F10",
+    "Disk menu   DRIVE button      F12",
+    "This help   NMI button        F11"
+};
+#define NHELP (sizeof(help_lines) / sizeof(help_lines[0]))
+
+/* draw the page and wait for a key or button (pressed after all were let go) */
+static void help_page(void)
+{
+    uint8_t i;
+    uint16_t t;
+    osd_clear();
+    title(" Tiki key    Next keyboard     PS/2 keyboard");
+    for (i = 0; i < NHELP; i++)
+        osd_text(1 + i, 1, help_lines[i], OSD_COLS - 2, 0);
+    help(" Any key or button: back");
+    osd_show(1);
+    t = ms_now();
+    while ((keys_any() || (MENU_BTN & 3)) && (uint16_t)(ms_now() - t) < 2000)
+        ;
+    while (!keys_any() && !(MENU_BTN & 3))
+        ;
+    t = ms_now();
+    while ((keys_any() || (MENU_BTN & 3)) && (uint16_t)(ms_now() - t) < 2000)
+        ;
+    btn_prev = hbtn_prev = 0;
+    (void)key_get();
+}
+
+void help_open(void)
+{
+    TIKI_CTRL = TIKI_PAUSE | TIKI_NOKEYS;
+    help_page();
+    osd_show(0);
+    TIKI_CTRL = 0;
+}
+
+/*---------------------------------------------------------------------------
  * Main screen
  *-------------------------------------------------------------------------*/
 
@@ -290,6 +364,7 @@ void menu_run(void)
 
     TIKI_CTRL = TIKI_PAUSE | TIKI_NOKEYS;
     btn_prev = MENU_BTN & 1;
+    hbtn_prev = (MENU_BTN >> 1) & 1;
     osd_clear();
     draw_main(sel);
     osd_show(1);
@@ -299,6 +374,12 @@ void menu_run(void)
         k = key_get();
         if (button() || k == K_BACK)
             break;
+        if (help_button()) {
+            help_page();
+            osd_clear();
+            draw_main(sel);
+            continue;
+        }
         if (k == K_UP && sel > 0)
             sel--;
         else if (k == K_DOWN && sel + 1 < NITEMS)

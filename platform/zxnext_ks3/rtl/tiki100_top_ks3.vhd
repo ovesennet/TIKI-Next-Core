@@ -37,9 +37,10 @@
 -- Floppy: disk images from the SD card through the helper CPU (see
 -- ks3_tiki_system, ks3_helper and firmware/).
 --
--- Disk menu: either side button (DivMMC / Multiface) or F12 on a PS/2
--- keyboard asks the helper for its menu; osd_text draws the helper's text
--- window over the HDMI/VGA picture.
+-- Disk menu: the DRIVE side button (DivMMC) or F12 on a PS/2 keyboard asks
+-- the helper for its menu; the NMI side button (Multiface) or F11 for its
+-- key help page. osd_text draws the helper's text window over the HDMI/VGA
+-- picture.
 --
 -- Not yet connected: sound, serial ports.
 
@@ -59,8 +60,8 @@ entity tiki100_top_ks3 is
   port (
     clock_50_i    : in    std_logic;
     btn_reset_n_i : in    std_logic;
-    btn_divmmc_n_i    : in std_logic;   -- side buttons: open the disk menu
-    btn_multiface_n_i : in std_logic;
+    btn_divmmc_n_i    : in std_logic;   -- side button DRIVE: disk menu
+    btn_multiface_n_i : in std_logic;   -- side button NMI: key help
 
     -- SRAM
     ram_addr_o    : out   std_logic_vector(20 downto 0);
@@ -124,7 +125,10 @@ architecture rtl of tiki100_top_ks3 is
 
   signal btn_reset  : std_logic;
   signal menu_sync  : std_logic_vector(2 downto 0) := (others => '0');
+  signal help_sync  : std_logic_vector(2 downto 0) := (others => '0');
   signal menu_btn   : std_logic;
+  signal help_btn   : std_logic;
+  signal ps2_f11    : std_logic_vector(1 downto 0);
   signal ps2_f12    : std_logic_vector(1 downto 0);
   signal osd_we     : std_logic;
   signal osd_addr   : std_logic_vector(10 downto 0);
@@ -224,15 +228,16 @@ begin
 
   btn_reset <= not btn_sync(2);
 
-  -- menu request: a side button or F12
+  -- menu request: DRIVE side button or F12; help: NMI side button or F11
   process (clk_sys)
   begin
     if rising_edge(clk_sys) then
-      menu_sync <= menu_sync(1 downto 0) &
-                   ((not btn_divmmc_n_i) or (not btn_multiface_n_i));
+      menu_sync <= menu_sync(1 downto 0) & (not btn_divmmc_n_i);
+      help_sync <= help_sync(1 downto 0) & (not btn_multiface_n_i);
     end if;
   end process;
   menu_btn <= menu_sync(2) or ps2_f12(0) or ps2_f12(1);
+  help_btn <= help_sync(2) or ps2_f11(0) or ps2_f11(1);
 
   ---------------------------------------------------------------------------
   -- The Tiki-100 with the helper CPU, SRAM and SD card
@@ -268,6 +273,7 @@ begin
       sd_miso    => sd_miso_i,
       fd_busy    => open,
       menu_btn   => menu_btn,
+      help_btn   => help_btn,
       osd_we     => osd_we,
       osd_addr   => osd_addr,
       osd_data   => osd_data,
@@ -324,6 +330,7 @@ begin
         valid => ps2_valid(i),
         err   => ps2_err(i),
         keys  => ps2_keys(i),
+        f11   => ps2_f11(i),
         f12   => ps2_f12(i)
       );
   end generate;

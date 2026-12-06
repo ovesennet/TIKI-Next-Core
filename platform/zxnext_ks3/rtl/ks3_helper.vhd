@@ -38,7 +38,8 @@
 --   53     bit 0 = show the text window (r/w)
 --   60-6B  read: Tiki key matrix column 0-11 (1 = pressed), Next and PS/2
 --          keyboards together
---   6C     read: bit 0 = menu button (a Next side button or F12 on PS/2)
+--   6C     read: bit 0 = menu button (DRIVE side button or F12 on PS/2),
+--          bit 1 = help button (NMI side button or F11 on PS/2)
 --   40     bit 0 = pause the Tiki, bit 1 = hold the Tiki in reset, bit 2 =
 --          the Tiki sees no keys (r/w);
 --          0 after reset, so the Tiki runs even without the helper program
@@ -91,6 +92,7 @@ entity ks3_helper is
     -- menu: keys, button and the on-screen text window
     keys       : in  std_logic_vector(95 downto 0);
     menu_btn   : in  std_logic;
+    help_btn   : in  std_logic;
     osd_we     : out std_logic;
     osd_addr   : out std_logic_vector(10 downto 0);
     osd_data   : out std_logic_vector(7 downto 0);
@@ -167,6 +169,7 @@ architecture rtl of ks3_helper is
   signal show_r    : std_logic := '0';
   signal keys_s1, keys_s2 : std_logic_vector(95 downto 0) := (others => '0');
   signal btn_s     : std_logic_vector(1 downto 0) := "00";
+  signal hbtn_s    : std_logic_vector(1 downto 0) := "00";
   signal key_col   : std_logic_vector(7 downto 0);
 begin
 
@@ -256,7 +259,7 @@ begin
     key_col                              when x"60" | x"61" | x"62" | x"63" |
                                               x"64" | x"65" | x"66" | x"67" |
                                               x"68" | x"69" | x"6A" | x"6B",
-    "0000000" & btn_s(1)                 when x"6C",
+    "000000" & hbtn_s(1) & btn_s(1)     when x"6C",
     std_logic_vector(to_unsigned(HW_VERSION, 8)) when x"FE",
     x"FF"                                when others;
 
@@ -443,6 +446,7 @@ begin
       keys_s1 <= keys;
       keys_s2 <= keys_s1;
       btn_s   <= btn_s(0) & menu_btn;
+      hbtn_s  <= hbtn_s(0) & help_btn;
     end if;
   end process;
 
