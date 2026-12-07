@@ -9,7 +9,8 @@
 --   * Memory decoder (PROM U4 table) and system register (I/O 1C-1F)
 --   * Graphics subsystem (tiki_video)
 --   * Keyboard column reader (I/O 00-03) with the 4-bit column counter
---   * Minimal AY-3-8912 register file: only register 14 (port A = scroll)
+--   * AY-3-8912 sound generator (I/O 16 address, 17 data; ay8912) at 2 MHz;
+--     port A (register 14) is the vertical scroll. Mono audio out.
 --     is used. No sound yet.
 --   * Z80 CTC (I/O 18-1B, z80_ctc) at 2 MHz, wired as in MAME: TRG0/TRG1 =
 --     the 2 MHz clock, TRG2 = ZC/TO0, TRG3 = ZC/TO2. It is the interrupt
@@ -70,6 +71,9 @@ entity tiki100_core is
     mode_out   : out std_logic_vector(7 downto 0);
     scroll_out : out std_logic_vector(7 downto 0);
 
+    -- Sound: the AY's three channels added, 0-765 (unsigned)
+    audio      : out unsigned(9 downto 0);
+
     -- Floppy disk images (see tiki_fdc). fd_size* = image size in bytes,
     -- 0 = no disk; fd_base* = where the image starts in the image memory.
     fd_size0    : in  std_logic_vector(19 downto 0) := (others => '0');
@@ -128,10 +132,11 @@ architecture rtl of tiki100_core is
   signal vid_dout    : std_logic_vector(7 downto 0);
   signal vid_we      : std_logic;
 
-  -- AY-3-8912 (register file only)
-  type ay_regs_t is array (0 to 15) of std_logic_vector(7 downto 0);
-  signal ay_regs     : ay_regs_t := (others => (others => '0'));
-  signal ay_addr     : std_logic_vector(3 downto 0) := (others => '0');
+  -- AY-3-8912
+  signal ay_addr_wr  : std_logic;
+  signal ay_data_wr  : std_logic;
+  signal ay_dout     : std_logic_vector(7 downto 0);
+  signal ay_port_a   : std_logic_vector(7 downto 0);
 
   -- Keyboard
   signal key_col     : unsigned(3 downto 0) := (others => '0');
@@ -353,7 +358,7 @@ begin
       io_addr  => cpu_a(4 downto 0),
       io_din   => cpu_do,
       io_wr    => io_wr,
-      scroll   => ay_regs(14),
+      scroll   => ay_port_a,
       rgb      => rgb,
       de       => de,
       hsync_n  => hsync_n,
@@ -365,10 +370,32 @@ begin
       mode_out => mode_out
     );
 
-  scroll_out <= ay_regs(14);
+  scroll_out <= ay_port_a;
 
   ---------------------------------------------------------------------------
-  -- I/O writes: system register, AY, keyboard counter reset
+  -- AY-3-8912 (16 address, 17 data), each write passed on once
+  ---------------------------------------------------------------------------
+  ay_addr_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 0) = "10110" else '0';
+  ay_data_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 0) = "10111" else '0';
+
+  ay : entity work.ay8912
+    port map (
+      clk     => clk,
+      reset   => reset,
+      ce      => ce_ctc,              -- 2 MHz (MAME: 8 MHz / 4)
+      addr_wr => ay_addr_wr,
+      data_wr => ay_data_wr,
+      din     => wr_data,
+      dout    => ay_dout,
+      port_a  => ay_port_a,
+      audio   => audio,
+      ch_a    => open,
+      ch_b    => open,
+      ch_c    => open
+    );
+
+  ---------------------------------------------------------------------------
+  -- I/O writes: system register, keyboard counter reset
   ---------------------------------------------------------------------------
 
   process (clk)
@@ -376,8 +403,6 @@ begin
     if rising_edge(clk) then
       if reset = '1' then
         sysreg  <= (others => '0');
-        ay_addr <= (others => '0');
-        ay_regs <= (others => (others => '0'));
         key_col <= (others => '0');
       else
         io_rd_d <= io_rd;
@@ -386,12 +411,6 @@ begin
           case io_dev is
             when "000" =>                                   -- 00-03 KEYS
               key_col <= (others => '0');
-            when "101" =>                                   -- 14-17 VIPS
-              if cpu_a(1 downto 0) = "10" then              -- 16: AY address
-                ay_addr <= cpu_do(3 downto 0);
-              elsif cpu_a(1 downto 0) = "11" then           -- 17: AY data
-                ay_regs(to_integer(unsigned(ay_addr))) <= cpu_do;
-              end if;
             when "111" =>                                   -- 1C-1F SYL
               sysreg <= cpu_do;
             when others =>
@@ -449,7 +468,7 @@ begin
           cpu_di <= key_data;
         when "101" =>
           if cpu_a(1 downto 0) = "11" then
-            cpu_di <= ay_regs(to_integer(unsigned(ay_addr)));
+            cpu_di <= ay_dout;
           end if;
         when others =>
           null;                                      -- not implemented: FF

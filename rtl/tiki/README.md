@@ -31,7 +31,8 @@ Conventions:
 - **External video (`EXT_VIDEO = true`):** passes the external graphics read port, the palette, the mode register and the scroll register out for `tiki_video_hd`.
 - **CTC and interrupts:** `rtl/common/z80_ctc.vhd` at I/O 18–1B, clocked at 2 MHz (every other CPU clock), wired as in MAME: TRG0/TRG1 = 2 MHz, TRG2 = ZC/TO0, TRG3 = ZC/TO2. Its INT goes to the T80, which runs in IM 2; during the acknowledge cycle (M1 + IORQ) the CTC's vector is on the bus. The monitor sets channel 3 to a 62.5 Hz timer interrupt and **reads the keyboard in that interrupt routine**, so without the CTC no key is ever seen. The DART and PIO (later in the daisy chain) are still missing.
 - **Floppy:** `tiki_fdc` at I/O 10–13, drive select / density / motor from the system register. The core's `fd_*` ports carry the image sizes and start addresses and the byte port to the image memory; `fd_size* = 0` means no disk.
-- **Not implemented yet:** DART, PIO, sound, the M1 wait state and the graphics access wait states.
+- **Sound:** `ay8912` at I/O 16 (address) and 17 (data), clocked at 2 MHz as in MAME (8 MHz / 4); port A (register 14) is the vertical scroll. The core's `audio` output is the sum of the three channels (0–765). The monitor sets register 7 to FF (all sound off, port A output) and the scroll to 0 at start-up.
+- **Not implemented yet:** DART, PIO, the M1 wait state and the graphics access wait states.
 
 ### `tiki_video`
 

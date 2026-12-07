@@ -48,6 +48,8 @@ switch -- $top {
       lappend sources93 [file join $root rtl third_party t80 $f.vhd]
     }
     lappend sources [file join $root rtl common z80_ctc.vhd]
+    lappend sources [file join $root rtl common ay8912.vhd]
+    lappend sources [file join $root rtl common sigma_delta_dac.vhd]
     lappend sources [file join $root rtl common ps2_rx.vhd]
     lappend sources [file join $root rtl tiki tiki_ps2_keymap.vhd]
     lappend sources [file join $root rtl tiki tiki_fdc.vhd]

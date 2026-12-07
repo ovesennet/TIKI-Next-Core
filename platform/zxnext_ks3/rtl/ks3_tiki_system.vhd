@@ -43,6 +43,7 @@ entity ks3_tiki_system is
     pal_out    : out   std_logic_vector(127 downto 0);
     mode_out   : out   std_logic_vector(7 downto 0);
     scroll_out : out   std_logic_vector(7 downto 0);
+    audio      : out   unsigned(9 downto 0);         -- AY, 0-765
 
     -- SRAM
     ram_addr   : out   std_logic_vector(20 downto 0);
@@ -193,6 +194,7 @@ begin
       pal_out     => pal_out,
       mode_out    => mode_out,
       scroll_out  => scroll_out,
+      audio       => audio,
       fd_size0    => size_a,
       fd_size1    => size_b,
       fd_base0    => std_logic_vector(to_unsigned(BASE_A, 22)),

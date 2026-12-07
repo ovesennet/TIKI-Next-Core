@@ -42,7 +42,10 @@
 -- key help page. osd_text draws the helper's text window over the HDMI/VGA
 -- picture.
 --
--- Not yet connected: sound, serial ports.
+-- Sound: the AY-3-8912 (mono) through a delta-sigma DAC to both channels of
+-- the audio jack and to the internal speaker.
+--
+-- Not yet connected: serial ports, HDMI audio.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -135,6 +138,8 @@ architecture rtl of tiki100_top_ks3 is
   signal osd_data   : std_logic_vector(7 downto 0);
   signal osd_show   : std_logic;
   signal rgb_o      : std_logic_vector(7 downto 0);
+  signal audio      : unsigned(9 downto 0);
+  signal audio_bit  : std_logic;
   signal de_o, hs_o, vs_o : std_logic;
 
   -- video
@@ -259,6 +264,7 @@ begin
       pal_out    => pal,
       mode_out   => mode,
       scroll_out => scroll,
+      audio      => audio,
       ram_addr   => ram_addr_o,
       ram_data   => ram_data_io,
       ram_cs_n   => ram_cs_n_o,
@@ -423,8 +429,21 @@ begin
   ---------------------------------------------------------------------------
   flash_cs_n_o <= '1';
   bus_rst_n_io <= 'Z';
-  audioext_l_o <= '0';
-  audioext_r_o <= '0';
-  audioint_o   <= '0';
+  ---------------------------------------------------------------------------
+  -- Sound: AY (0-765) through a one-bit DAC, mono to both jack channels and
+  -- the internal speaker
+  ---------------------------------------------------------------------------
+  dac : entity work.sigma_delta_dac
+    generic map (WIDTH => 10)
+    port map (clk => clk_sys, reset => sys_rst, din => audio, dout => audio_bit);
+
+  process (clk_sys)
+  begin
+    if rising_edge(clk_sys) then
+      audioext_l_o <= audio_bit;
+      audioext_r_o <= audio_bit;
+      audioint_o   <= audio_bit;
+    end if;
+  end process;
 
 end architecture;
