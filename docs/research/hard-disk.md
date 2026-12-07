@@ -82,6 +82,28 @@ So a controller must:
 
 The hard disk's boot sector starts with `LD SP,0080 / LD C,4 / CALL F01B`, so it selects drive 4 again and loads the system from the hard disk. With no floppy in A, the Tiki boots from the hard disk.
 
+## Why 8 MB per drive
+
+The firmware accepts only images of exactly 8 MB. The WD1010 itself is not what sets that size.
+
+- **The software.**
+  - TIKO is CP/M 2.2 compatible, and CP/M 2.2 can address at most 8 MB per drive.
+  - A bigger disk would need a TIKO that splits it into several logical drives. None is known here.
+- **The ROM's driver.**
+  - It uses 2 heads per drive: head = (drive & 3) × 2 + side.
+  - It uses 16 sectors of 512 bytes per track.
+  - That is 16 KB per cylinder, so 256 cylinders give exactly 8 MB.
+- **The controller chip.**
+  - A WD1010 can address up to 1024 cylinders and 8 heads, far more than the software uses.
+  - `tiki_hdc` takes only cylinders 0-255 (cylinder high must be 0) and answers anything else with "ID not found". Widening that is a small change if it is ever needed.
+
+What could change:
+
+- **Smaller images** would be easy to allow: any whole number of 16 KB cylinders, with "ID not found" for sectors past the end of the file. How TIKO reacts to such a disk has not been checked.
+- **Larger images** are only useful with software that uses them: a TIKO BIOS with another disk layout, or partitions. TIKO's disk parameter block for drive 4 has not been examined yet.
+
+With TIKO as it is, each drive holds 8 MB, 16 MB with both.
+
 ## The images in TIKIEMUL
 
 `HD0.dsk` and `HD1.dsk`:
@@ -112,3 +134,37 @@ TIKIEMUL turns floppy A off while a hard disk is mounted. That is the emulator's
   - write protect on/off.
   The settings file remembers them like the floppies.
 - **Size.** One block RAM for the buffer and a few hundred LUTs. The FPGA is at about 26 % of its logic.
+
+## As built (7 December 2026)
+
+Works on the board (7 December 2026).
+
+
+- **`rtl/tiki/tiki_hdc.vhd`:**
+  - The task file, a 512-byte buffer, and BUSY while the host works.
+  - Commands: RESTORE, SEEK, READ SECTOR and WRITE SECTOR. Any other command gives error 04 (aborted).
+  - A sector outside the disk, or a host error, gives error 10 (ID not found).
+  - With no image on the drive the SDH points at, every port reads `FF`.
+  - Testbench: `sim/run_tb_hdc.ps1`.
+- **I/O decoding:** the core now decodes A7-A5, so the main board answers only on 00-1F.
+- **Helper ports 70-75** (hardware version 2):
+  - 70: the request (read or write, drive) and "done".
+  - 71-72: the block number.
+  - 73: buffer index reset.
+  - 74: buffer data, with auto-increment.
+  - 75: which drives have an image.
+- **Firmware version 6** (`firmware/src/hd.c`):
+  - On insert, the image gets a FatFs fast-seek table. A file in more than 15 pieces is refused.
+  - An image in one piece is then used without FatFs: block n is card block `lba0 + n`, read or written with `sd_read` / `sd_write`.
+  - Other images go through FatFs: `f_lseek`, then `f_read` or `f_write`.
+  - The 512 bytes move between memory and the controller's buffer with `OTIR` / `INIR`.
+  - Settings lines: `HD0=<path>` and `HD1=<path>`.
+  - Menu entries: choose, eject and write protect for hard disks 0 and 1. The browser shows `.dsk` and `.hdd` files of 8 MB.
+- **Simulated:**
+  - Setup: TIKIEMUL's `HD0.dsk` on the card, no floppy.
+  - The Tiki tries drive A for about 0.8 s, then probes the hard disk, reads its boot sector and boots TIKO 4.01 from it.
+  - **Speed:** each READ SECTOR keeps the controller busy for 2.1 ms, about 240 KB/s. The helper's program counter was sampled every millisecond to find where the time went:
+    - With a byte-by-byte C copy to the buffer and FatFs on every request, a sector took 8 ms.
+    - With `OTIR` for the copy, 5.6 ms.
+    - With the direct block path as well, 2.1 ms.
+  - Building the fast-seek table took 1.2 s in simulation. The simulated card has 2 KB clusters, so 4096 FAT entries are walked. A real card with 32 KB clusters has 256.

@@ -32,6 +32,7 @@ $sources = @(
     'rtl/common/z80_ctc.vhd',
     'rtl/common/ay8912.vhd',
     'rtl/tiki/tiki_fdc.vhd',
+    'rtl/tiki/tiki_hdc.vhd',
     'rtl/tiki/tiki100_core.vhd',
     'sim/tb/tb_tiki100_core.vhd'
 ) | ForEach-Object { Join-Path $root $_ }

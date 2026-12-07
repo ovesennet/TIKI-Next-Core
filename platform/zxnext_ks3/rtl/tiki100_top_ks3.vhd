@@ -278,6 +278,7 @@ begin
       sd_mosi    => sd_mosi_o,
       sd_miso    => sd_miso_i,
       fd_busy    => open,
+      hd_busy    => open,
       menu_btn   => menu_btn,
       help_btn   => help_btn,
       osd_we     => osd_we,

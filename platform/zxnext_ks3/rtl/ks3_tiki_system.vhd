@@ -62,6 +62,7 @@ entity ks3_tiki_system is
     sd_miso    : in    std_logic;
 
     fd_busy    : out   std_logic;
+    hd_busy    : out   std_logic;
 
     -- menu
     menu_btn   : in    std_logic := '0';
@@ -106,6 +107,13 @@ architecture rtl of ks3_tiki_system is
   signal sd_cs_n   : std_logic_vector(1 downto 0);
   signal keys_block : std_logic;
   signal tiki_keys : std_logic_vector(12*8-1 downto 0);
+
+  -- hard disk card <-> helper
+  signal hd_mounted : std_logic_vector(1 downto 0);
+  signal hd_req_rd, hd_req_wr, hd_drive : std_logic;
+  signal hd_block   : std_logic_vector(12 downto 0);
+  signal hd_done, hd_done_err, hd_buf_rst, hd_buf_rd, hd_buf_wr : std_logic;
+  signal hd_buf_din, hd_buf_q : std_logic_vector(7 downto 0);
 begin
 
   ---------------------------------------------------------------------------
@@ -207,6 +215,19 @@ begin
       fd_mem_din  => rdata,
       fd_mem_ack  => f_ack,
       fd_busy     => fd_busy,
+      hd_mounted   => hd_mounted,
+      hd_req_rd    => hd_req_rd,
+      hd_req_wr    => hd_req_wr,
+      hd_req_drive => hd_drive,
+      hd_req_block => hd_block,
+      hd_done      => hd_done,
+      hd_done_err  => hd_done_err,
+      hd_buf_rst   => hd_buf_rst,
+      hd_buf_rd    => hd_buf_rd,
+      hd_buf_wr    => hd_buf_wr,
+      hd_buf_din   => hd_buf_din,
+      hd_buf_q     => hd_buf_q,
+      hd_busy      => hd_busy,
       led_grafikk => open,
       led_lock    => open,
       sysreg_out  => open
@@ -227,6 +248,10 @@ begin
       sd_cs_n => sd_cs_n, sd_sck => sd_sck, sd_mosi => sd_mosi, sd_miso => sd_miso,
       size_a => size_a, size_b => size_b, wprot => wprot,
       fdc_wr => f_wr_done, fdc_addr => f_addr,
+      hd_mounted => hd_mounted, hd_req_rd => hd_req_rd, hd_req_wr => hd_req_wr,
+      hd_drive => hd_drive, hd_block => hd_block, hd_done => hd_done,
+      hd_done_err => hd_done_err, hd_buf_rst => hd_buf_rst, hd_buf_rd => hd_buf_rd,
+      hd_buf_wr => hd_buf_wr, hd_buf_din => hd_buf_din, hd_buf_q => hd_buf_q,
       tiki_pause => pause, tiki_reset => hold, keys_block => keys_block,
       keys => keys, menu_btn => menu_btn, help_btn => help_btn,
       osd_we => osd_we, osd_addr => osd_addr, osd_data => osd_data, osd_show => osd_show,

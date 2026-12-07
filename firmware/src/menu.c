@@ -3,9 +3,11 @@
  *
  * menu.c - the on-screen disk menu.
  *
- * Main screen: drives A and B with their images, and a list of actions
- * (choose an image, eject, write protect, reset the Tiki, close). The file
- * browser lists the cards, folders and .dsk files of the five image sizes.
+ * Main screen: floppy drives A and B and hard disks 0 and 1 with their
+ * images, and a list of actions (choose an image, eject, write protect, reset
+ * the Tiki, close). The file browser lists the cards, folders and image
+ * files: for a floppy drive .dsk files of the five floppy sizes, for a hard
+ * disk .dsk and .hdd files of 8 MB.
  * Keys: cursor up/down and SIDEOPP/SIDENED to move, RETUR to choose, BRYT to
  * go back. The menu button (DRIVE side button or F12) closes the menu too.
  *
@@ -17,6 +19,7 @@
 #include "osd.h"
 #include "keys.h"
 #include "disk.h"
+#include "hd.h"
 #include "hw.h"
 #include "ff.h"
 
@@ -77,16 +80,24 @@ static char bpath[PATH_LEN];     /* "" = list of cards, "0:" = card root, "0:/DI
 static char chosen[PATH_LEN];
 static DIR dir;
 static FILINFO fno;
+static uint8_t want_hd;          /* browsing for a hard disk image */
 
-/* a .dsk file of one of the image sizes (written with indexes: SDCC 4.6.0
-   stopped with an internal error on a pointer into fno.fname here) */
+/* an image file of a size that fits the drive: .dsk (or .hdd for a hard
+   disk) (written with indexes: SDCC 4.6.0 stopped with an internal error on a
+   pointer into fno.fname here) */
 static uint8_t is_dsk(void)
 {
     uint16_t n = strlen(fno.fname);
+    char a, b, c;
     if (n < 5 || fno.fname[n - 4] != '.')
         return 0;
-    if ((fno.fname[n - 3] | 0x20) != 'd' || (fno.fname[n - 2] | 0x20) != 's' ||
-        (fno.fname[n - 1] | 0x20) != 'k')
+    a = fno.fname[n - 3] | 0x20;
+    b = fno.fname[n - 2] | 0x20;
+    c = fno.fname[n - 1] | 0x20;
+    if (want_hd)
+        return ((a == 'd' && b == 's' && c == 'k') || (a == 'h' && b == 'd' && c == 'd')) &&
+               fno.fsize == HD_SIZE;
+    if (a != 'd' || b != 's' || c != 'k')
         return 0;
     return size_ok(fno.fsize);
 }
@@ -189,6 +200,7 @@ static const char *size_text(uint32_t s)
     if (s == 204800UL) return " 200K";
     if (s == 368640UL) return " 360K";
     if (s == 409600UL) return " 400K";
+    if (s == HD_SIZE)  return "   8M";
     return " 800K";
 }
 
@@ -236,6 +248,22 @@ static void draw_row(uint16_t i, uint16_t top, uint8_t sel)
         draw_entry(LIST_TOP + (uint8_t)(i - top), sel);
 }
 
+/*---------------------------------------------------------------------------
+ * The four drives: 0 = A, 1 = B (floppy), 2 = hard disk 0, 3 = hard disk 1
+ *-------------------------------------------------------------------------*/
+
+static const char *const dnames[4] = { "drive A", "drive B", "hard disk 0", "hard disk 1" };
+
+static const char *path_of(uint8_t d)
+{
+    return d < 2 ? dpath[d] : hpath[d - 2];
+}
+
+static uint8_t wp_of(uint8_t d)
+{
+    return d < 2 ? dwp[d] : hwp[d - 2];
+}
+
 /* choose an image; returns its path in "chosen", or 0 if cancelled */
 static uint8_t browse(uint8_t drive)
 {
@@ -245,12 +273,13 @@ static uint8_t browse(uint8_t drive)
     uint8_t k, len;
 
     osd_clear();
-    strcpy(line, " Choose an image for drive ");
-    strcat(line, drive ? "B" : "A");
+    strcpy(line, " Choose an image for ");
+    strcat(line, dnames[drive]);
     title(line);
+    want_hd = drive >= 2;
     help(" Up/Down: move   RETUR: open/choose   BRYT: back");
     /* start in the folder of the drive's image */
-    strcpy(bpath, dpath[drive]);
+    strcpy(bpath, path_of(drive));
     p = strrchr(bpath, '/');
     if (p)
         *p = 0;
@@ -386,7 +415,10 @@ void help_open(void)
  * Main screen
  *-------------------------------------------------------------------------*/
 
-#define NITEMS 8
+#define NITEMS    14
+#define ITEM_TOP  7
+#define I_RESET   12
+#define I_CLOSE   13
 static const char *const items[NITEMS] = {
     "Drive A: choose an image",
     "Drive A: eject",
@@ -394,21 +426,27 @@ static const char *const items[NITEMS] = {
     "Drive B: choose an image",
     "Drive B: eject",
     "Drive B: write protect on/off",
+    "Hard disk 0: choose an image",
+    "Hard disk 0: eject",
+    "Hard disk 0: write protect on/off",
+    "Hard disk 1: choose an image",
+    "Hard disk 1: eject",
+    "Hard disk 1: write protect on/off",
     "Reset the Tiki",
     "Close the menu"
 };
 
 static void draw_drive(uint8_t d)
 {
-    line[0] = 'A' + d;
-    line[1] = ':';
-    line[2] = ' ';
-    if (dsize[d]) {
-        strcpy(line + 3, path_tail(dpath[d], OSD_COLS - 5 - (dwp[d] ? 12 : 0)));
-        if (dwp[d])
+    static const char *const pre[4] = { "A:   ", "B:   ", "HD0: ", "HD1: " };
+    const char *p = path_of(d);
+    strcpy(line, pre[d]);
+    if (p[0]) {
+        strcat(line, path_tail(p, OSD_COLS - 7 - (wp_of(d) ? 12 : 0)));
+        if (wp_of(d))
             strcat(line, " (protected)");
     } else {
-        strcpy(line + 3, "(no disk)");
+        strcat(line, "(none)");
     }
     osd_text(2 + d, 1, line, OSD_COLS - 2, 0);
 }
@@ -417,10 +455,10 @@ static void draw_main(uint8_t sel)
 {
     uint8_t i;
     title(" Tiki-100 disk menu");
-    draw_drive(0);
-    draw_drive(1);
+    for (i = 0; i < 4; i++)
+        draw_drive(i);
     for (i = 0; i < NITEMS; i++)
-        osd_text(5 + i, 1, items[i], OSD_COLS - 2, i == sel);
+        osd_text(ITEM_TOP + i, 1, items[i], OSD_COLS - 2, i == sel);
     help(" Up/Down: move   RETUR: choose   BRYT: close");
 }
 
@@ -453,11 +491,11 @@ void menu_run(void)
             sel++;
         else if (k == K_ENTER) {
             d = sel / 3;
-            if (sel == 6) {
+            if (sel == I_RESET) {
                 reset = 1;
                 break;
             }
-            if (sel == 7)
+            if (sel == I_CLOSE)
                 break;
             switch (sel % 3) {
             case 0:
@@ -465,7 +503,7 @@ void menu_run(void)
                     osd_clear();
                     draw_main(sel);
                     message(" Loading ...");
-                    if (disk_insert(d, chosen))
+                    if (d < 2 ? disk_insert(d, chosen) : hd_insert(d - 2, chosen))
                         message(" Could not load the image");
                     else
                         message("");
@@ -475,11 +513,17 @@ void menu_run(void)
                 }
                 break;
             case 1:
-                disk_eject(d);
+                if (d < 2)
+                    disk_eject(d);
+                else
+                    hd_eject(d - 2);
                 settings_save();
                 break;
             case 2:
-                disk_set_wp(d, !dwp[d]);
+                if (d < 2)
+                    disk_set_wp(d, !dwp[d]);
+                else
+                    hd_set_wp(d - 2, !hwp[d - 2]);
                 break;
             }
         } else if (k == K_NONE) {

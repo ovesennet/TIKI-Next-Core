@@ -9,12 +9,14 @@
  * (hardware); disk_write_back() copies the marked blocks back into the file.
  *
  * Settings: machines/tiki100/TIKI100.CFG on the first card that has one
- * (else card 0), lines "A=<path>" and "B=<path>". Read at start-up, written
- * when an image is changed. Without settings: TIKI100/A.DSK and B.DSK.
+ * (else card 0), lines "A=<path>" and "B=<path>", and "HD0=<path>" and
+ * "HD1=<path>" for the hard disks (hd.c). Read at start-up, written when an
+ * image is changed. Without settings: TIKI100/A.DSK and B.DSK.
  * Paths are always "<card>:/folder/file" (0: = card 0, 1: = card 1).
  */
 #include <string.h>
 #include "disk.h"
+#include "hd.h"
 #include "hw.h"
 #include "ff.h"
 
@@ -29,7 +31,7 @@ uint8_t  cfg_card;
 
 static FATFS fs[2];
 static FIL   file[2];
-static char  cfg_buf[2 * PATH_LEN + 8];
+static char  cfg_buf[4 * PATH_LEN + 16];
 
 uint8_t size_ok(uint32_t size)
 {
@@ -211,6 +213,9 @@ static uint8_t settings_load(void)
             if ((line[0] == 'A' || line[0] == 'B') && line[1] == '=' && line[2]) {
                 d = line[0] - 'A';
                 disk_insert(d, line + 2);
+            } else if (line[0] == 'H' && line[1] == 'D' && (line[2] == '0' || line[2] == '1') &&
+                       line[3] == '=' && line[4]) {
+                hd_insert(line[2] - '0', line + 4);
             }
         }
         return 1;
@@ -231,6 +236,11 @@ void settings_save(void)
     for (d = 0; d < 2; d++) {
         strcat(cfg_buf, d ? "B=" : "A=");
         strcat(cfg_buf, dpath[d]);
+        strcat(cfg_buf, "\n");
+    }
+    for (d = 0; d < 2; d++) {
+        strcat(cfg_buf, d ? "HD1=" : "HD0=");
+        strcat(cfg_buf, hpath[d]);
         strcat(cfg_buf, "\n");
     }
     cfg_path(name, cfg_card);

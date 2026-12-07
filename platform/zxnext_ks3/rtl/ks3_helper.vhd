@@ -40,6 +40,15 @@
 --          keyboards together
 --   6C     read: bit 0 = menu button (DRIVE side button or F12 on PS/2),
 --          bit 1 = help button (NMI side button or F11 on PS/2)
+--   70     read: hard disk request: bit 0 = read a sector into the buffer,
+--          bit 1 = write the buffer to a sector, bit 2 = drive (0 or 1).
+--          write: the request is done, bit 0 = it failed
+--   71, 72 read: the request's block number (512-byte blocks from the start
+--          of the image; bits 7-0, bits 12-8)
+--   73     write: hard disk buffer index to 0
+--   74     hard disk buffer byte at the index (r/w), index + 1 (for INIR,
+--          OTIR)
+--   75     bits 1-0: hard disk 0/1 has an image (r/w)
 --   40     bit 0 = pause the Tiki, bit 1 = hold the Tiki in reset, bit 2 =
 --          the Tiki sees no keys (r/w);
 --          0 after reset, so the Tiki runs even without the helper program
@@ -53,7 +62,7 @@ use ieee.numeric_std.all;
 
 entity ks3_helper is
   generic (
-    HW_VERSION : natural := 1;
+    HW_VERSION : natural := 2;           -- 2: hard disk ports 70-75
     PROG_BASE  : natural := 16#004000#;
     BASE_A     : natural := 16#100000#;
     BASE_B     : natural := 16#200000#
@@ -83,6 +92,20 @@ entity ks3_helper is
     -- FDC writes into the SRAM (one-clock strobe with the address)
     fdc_wr     : in  std_logic;
     fdc_addr   : in  std_logic_vector(21 downto 0);
+
+    -- hard disk card (to tiki_hdc)
+    hd_mounted : out std_logic_vector(1 downto 0);
+    hd_req_rd  : in  std_logic;
+    hd_req_wr  : in  std_logic;
+    hd_drive   : in  std_logic;
+    hd_block   : in  std_logic_vector(12 downto 0);
+    hd_done    : out std_logic;
+    hd_done_err : out std_logic;
+    hd_buf_rst : out std_logic;
+    hd_buf_rd  : out std_logic;
+    hd_buf_wr  : out std_logic;
+    hd_buf_din : out std_logic_vector(7 downto 0);
+    hd_buf_q   : in  std_logic_vector(7 downto 0);
 
     -- Tiki control
     tiki_pause : out std_logic;
@@ -171,6 +194,9 @@ architecture rtl of ks3_helper is
   signal btn_s     : std_logic_vector(1 downto 0) := "00";
   signal hbtn_s    : std_logic_vector(1 downto 0) := "00";
   signal key_col   : std_logic_vector(7 downto 0);
+  signal hd_mnt    : std_logic_vector(1 downto 0) := "00";
+  signal rd_port   : std_logic_vector(7 downto 0) := (others => '0');
+  signal wr_once   : std_logic;
 begin
 
   reset_n <= not reset;
@@ -253,6 +279,11 @@ begin
     std_logic_vector(ms(7 downto 0))     when x"30",
     ms_hi                                when x"31",
     "00000" & ctrl                       when x"40",
+    "00000" & hd_drive & hd_req_wr & hd_req_rd when x"70",
+    hd_block(7 downto 0)                 when x"71",
+    "000" & hd_block(12 downto 8)        when x"72",
+    hd_buf_q                             when x"74",
+    "000000" & hd_mnt                    when x"75",
     std_logic_vector(t_addr(7 downto 0)) when x"50",
     "00000" & std_logic_vector(t_addr(10 downto 8)) when x"51",
     "0000000" & show_r                   when x"53",
@@ -299,6 +330,7 @@ begin
         sz_b    <= (others => '0');
         wp      <= "00";
         ctrl    <= "000";
+        hd_mnt  <= "00";
         t_addr  <= (others => '0');
         show_r  <= '0';
       else
@@ -334,6 +366,7 @@ begin
             when x"16" => sz_b(19 downto 16) <= dout(3 downto 0);
             when x"17" => wp(1) <= dout(0);
             when x"40" => ctrl <= dout(2 downto 0);
+            when x"75" => hd_mnt <= dout(1 downto 0);
             when x"50" => t_addr(7 downto 0) <= unsigned(dout);
             when x"51" => t_addr(10 downto 8) <= unsigned(dout(2 downto 0));
             when x"52" => t_addr <= t_addr + 1;
@@ -453,6 +486,26 @@ begin
   key_col <= keys_s2(to_integer(unsigned(a(3 downto 0))) * 8 + 7 downto
                      to_integer(unsigned(a(3 downto 0))) * 8)
              when unsigned(a(3 downto 0)) < 12 else x"00";
+
+  -- hard disk: strobes once per I/O cycle; a buffer read steps the index at
+  -- the end of the cycle, after the CPU has taken the byte
+  process (clk)
+  begin
+    if rising_edge(clk) then
+      if io_rd = '1' then
+        rd_port <= a(7 downto 0);
+      end if;
+    end if;
+  end process;
+
+  wr_once     <= '1' when io_wr = '1' and io_wr_d = '0' and reset = '0' else '0';
+  hd_done     <= '1' when wr_once = '1' and a(7 downto 0) = x"70" else '0';
+  hd_done_err <= dout(0);
+  hd_buf_rst  <= '1' when wr_once = '1' and a(7 downto 0) = x"73" else '0';
+  hd_buf_wr   <= '1' when wr_once = '1' and a(7 downto 0) = x"74" else '0';
+  hd_buf_din  <= dout;
+  hd_buf_rd   <= '1' when io_rd_d = '1' and io_rd = '0' and rd_port = x"74" else '0';
+  hd_mounted  <= hd_mnt;
 
   -- text buffer writes: port 52, once per I/O cycle
   osd_we   <= '1' when io_wr = '1' and io_wr_d = '0' and a(7 downto 0) = x"52" else '0';

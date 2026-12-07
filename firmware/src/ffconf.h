@@ -1,6 +1,7 @@
 /* Tiki-100 helper firmware: FatFs R0.16 source/ffconf.h (FatFs licence, see
    ../third_party/fatfs/LICENSE.txt), changed: FF_FS_MINIMIZE 1, FF_CODE_PAGE
-   865 (Nordic: ae oe aa), FF_USE_LFN 1, FF_FS_TINY 1, FF_FS_NORTC 1, FF_VOLUMES 2. */
+   865 (Nordic: ae oe aa), FF_USE_LFN 1, FF_FS_TINY 1, FF_FS_NORTC 1, FF_VOLUMES 2,
+   FF_USE_FASTSEEK 1 (hard disk images). */
 /*---------------------------------------------------------------------------/
 /  Configurations of FatFs Module
 /---------------------------------------------------------------------------*/
@@ -37,7 +38,7 @@
 /* This option switches f_mkfs(). (0:Disable or 1:Enable) */
 
 
-#define FF_USE_FASTSEEK	0
+#define FF_USE_FASTSEEK	1
 /* This option switches fast seek feature. (0:Disable or 1:Enable) */
 
 

@@ -18,6 +18,7 @@ Conventions:
 | `tiki_video.vhd` | Simulated, self-checking testbench | Graphics RAM, mode and colour registers, palette, pixel shifter and timing. Optional external read port for `tiki_video_hd` |
 | `tiki_fdc.vhd` | Self-checking testbench passes (`sim/run_tb_fdc.ps1`) | FD1767 floppy controller and two drives at sector level: all commands, data from disk images (plain sector dumps, 90K–800K) in an external memory through a byte port. See the plan, milestone 7 |
 | `tiki_ps2_keymap.vhd` | Self-checking testbench passes (`sim/run_tb_ps2.ps1`) | PS/2 scan codes (set 2, with `E0`/`F0`) → the Tiki key matrix, positional as in MAME; F7–F10 give HJELP, VTAB, keypad % and = |
+| `tiki_hdc.vhd` | Self-checking testbench passes (`sim/run_tb_hdc.ps1`) | Hard disk card: WD1010 task file and a 512-byte sector buffer at I/O 20–27, two 8 MB drives. A host (the helper CPU on the Next) moves each sector between the buffer and the image file while the controller is busy. See [docs/research/hard-disk.md](../../docs/research/hard-disk.md) |
 | `tiki_video_hd.vhd` | Simulated, self-checking testbench (`sim/run_tb_video_hd.ps1`) | The Tiki picture for HDMI/VGA (1440 × 576 or 1280 × 720, 50 Hz), drawn straight from graphics RAM |
 
 ### `tiki100_core`
@@ -26,12 +27,13 @@ Conventions:
 - **CPU:** T80se (from `rtl/third_party/t80/`), Z80 mode. No interrupts yet (`INT_n` = 1).
 - **ROM loading:** the 8 KB monitor ROM is written through `rom_wr`/`rom_addr`/`rom_data` while reset is held. On the Next this will come from SRAM (`resource=` in `core.cfg`). The ROM is never part of the bitstream.
 - **Memory:** `tiki_memdec` selects ROM0 (U10), ROM1 (empty socket U9, reads FF), graphics RAM or main RAM from VIRE, ROME and A15–A13. Read data follows the address only, so it is valid whenever the T80 samples it. Writes are level-sensitive while `WR_n` is low.
-- **I/O decoding:** only A4–A2 (and A1–A0 inside a device) are decoded, as on the real board. The monitor writes the system register through port `7F`, which works because A5–A7 are ignored.
+- **I/O decoding:** the main board's devices are at 00–1F: A7–A5 must be 0, A4–A2 pick the device and A1–A0 the register, as in MAME (which switches on the whole low byte). 20–FF belong to the expansion bus; the hard disk card is at 20–27. (Until 7 December 2026 only A4–A2 were decoded, so 20–3F were copies of 00–1F. The monitor's one `OUT (7F),20h` at reset then reached the system register; it only sets the GRAFIKK lamp bit, and the monitor writes port 1C right after.)
 - **Keyboard:** `keys(col*8 + row)` = 1 when pressed, columns 0–11 = Y1–Y12 in MAME. Reading port 00–03 returns the current column (active low) and steps the 4-bit column counter. Writing resets it.
 - **External video (`EXT_VIDEO = true`):** passes the external graphics read port, the palette, the mode register and the scroll register out for `tiki_video_hd`.
 - **CTC and interrupts:** `rtl/common/z80_ctc.vhd` at I/O 18–1B, clocked at 2 MHz (every other CPU clock), wired as in MAME: TRG0/TRG1 = 2 MHz, TRG2 = ZC/TO0, TRG3 = ZC/TO2. Its INT goes to the T80, which runs in IM 2; during the acknowledge cycle (M1 + IORQ) the CTC's vector is on the bus. The monitor sets channel 3 to a 62.5 Hz timer interrupt and **reads the keyboard in that interrupt routine**, so without the CTC no key is ever seen. The DART and PIO (later in the daisy chain) are still missing.
 - **Floppy:** `tiki_fdc` at I/O 10–13, drive select / density / motor from the system register. The core's `fd_*` ports carry the image sizes and start addresses and the byte port to the image memory; `fd_size* = 0` means no disk.
 - **Sound:** `ay8912` at I/O 16 (address) and 17 (data), clocked at 2 MHz as in MAME (8 MHz / 4); port A (register 14) is the vertical scroll. The core's `audio` output is the sum of the three channels (0–765). The monitor sets register 7 to FF (all sound off, port A output) and the scroll to 0 at start-up.
+- **Hard disk:** `tiki_hdc` at I/O 20–27. The core's `hd_*` ports say which drives have an image and carry the sector requests and the buffer port to the host.
 - **Not implemented yet:** DART, PIO, the M1 wait state and the graphics access wait states.
 
 ### `tiki_video`

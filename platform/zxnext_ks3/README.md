@@ -95,12 +95,23 @@ The helper CPU (`rtl/ks3_helper.vhd`, program `TIKIHELP.BIN` from `firmware/`) r
 1. Copy `core3.bit`, `core.cfg` (it now has `resource=TIKIHELP.BIN,1`), `TIKIHELP.BIN` and your `TIKI203W.ROM` to `c:/machines/tiki100/`.
 2. Put your `.dsk` images anywhere on either SD card (sizes 90K, 200K, 360K, 400K or 800K).
 3. Start the core. The first time, with no settings file yet, it looks for `TIKI100/A.DSK` and `TIKI100/B.DSK`. While it copies the images (about 1 s per 400K) the Tiki is held in reset; then it boots from drive A.
-4. **Disk menu:** press the DRIVE side button of the Next (or F12 on a PS/2 keyboard). The Tiki pauses and a window shows drives A and B. Cursor up/down to move, RETUR to choose, BRYT (BREAK, or Esc on PS/2) to go back or close. "Choose an image" opens a file browser over both cards (`0:` and `1:`), with folders and the `.dsk` files of the five sizes; `..` goes up. There are also eject, write protect on/off and reset the Tiki. The images chosen are saved in `machines/tiki100/TIKI100.CFG` and inserted again at the next start.
+4. **Disk menu:** press the DRIVE side button of the Next (or F12 on a PS/2 keyboard). The Tiki pauses and a window shows drives A and B. Cursor up/down to move, RETUR to choose, BRYT (BREAK, or Esc on PS/2) to go back or close. "Choose an image" opens a file browser over both cards (`0:` and `1:`), with folders and the `.dsk` files of the five sizes; `..` goes up. There are also eject, write protect on/off and reset the Tiki. The same entries exist for hard disks 0 and 1 (from firmware version 6). The images chosen are saved in `machines/tiki100/TIKI100.CFG` and inserted again at the next start.
 5. **Key help:** press the NMI side button (or F11 on a PS/2 keyboard), also from inside the menu. A page lists where the Tiki's own keys are on the Next keyboard and on a PS/2 keyboard (the table in [The Tiki's special keys](#the-tikis-special-keys)). Any key or button goes back. **Tried on the board (6 December 2026):** the menu opened with the side button; images were chosen for both drives, ejected, the menu closed and the Tiki was reset from it.
 
 **Writing back (firmware version 2):** what the Tiki writes to a disk is written into the `.dsk` file on the card 1 second after its last disk write. Wait a couple of seconds after the Tiki has finished writing before switching off, as with a real disk. Make the image file read-only (on the PC) to mount it write-protected. Keep copies of images you care about. **Tried on the board (6 December 2026):** files created, renamed and deleted in TIKO were still there after switching off and on.
 
-The on-screen menu for choosing images comes next. Without `TIKIHELP.BIN` the Tiki still starts, with no disks.
+**Hard disks (firmware version 6, hardware version 2):** the core has the Tiki's hard disk card (a WD1010 controller), with two drives of 8 MB each. Images are raw 8 MB files (`.dsk` or `.hdd`), such as `HD0.dsk` and `HD1.dsk` from TIKIEMUL. 8 MB is the most TIKO (CP/M 2.2) can use per drive and what the ROM's driver expects; see [Why 8 MB per drive](../../docs/research/hard-disk.md#why-8-mb-per-drive).
+
+- Choose them in the disk menu under "Hard disk 0" and "Hard disk 1". They are saved in `TIKI100.CFG` as `HD0=` and `HD1=`.
+- The image stays on the SD card. Every sector the Tiki reads or writes goes straight to the file, so there is no write-back delay.
+- The file must be in 15 pieces or fewer; a file copied to a card in one go is normally in one piece. A more fragmented file is refused.
+- **Booting:** with no floppy in drive A, the monitor tries drive A for about a second and then boots from hard disk 0.
+- **Status:** TIKO 4.01 booted from `HD0.dsk` in simulation, and the hard disks work on the board (7 December 2026).
+- **Build (7 December 2026):** timing met (WNS +6.7 ns, WHS +0.07 ns), 5,652 LUTs (27 %), 36 of 50 block RAMs.
+
+`core3.bit` and `TIKIHELP.BIN` must be updated together: firmware version 6 checks for hardware version 2 and stops if it does not match.
+
+Without `TIKIHELP.BIN` the Tiki still starts, with no disks.
 
 ### PS/2 keyboard
 

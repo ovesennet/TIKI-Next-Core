@@ -37,6 +37,7 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | 🔶 | Sound (AY) | AY-3-8912 written from the data sheet, checked in simulation; on the Next through a delta-sigma DAC to the audio jack (both channels) and the internal speaker. Beeps and game sound effects work on the board; music not yet tried; no HDMI audio yet |
 | 🔶 | Floppy | FD1767 controller at sector level with disk images; boots TIKO in simulation |
 | 🔶 | Floppy (disk images from SD card) | Helper CPU reads FAT from the SD card and mounts `TIKI100/A.DSK` / `B.DSK`; TIKO boots and runs on the board. Writes go back into the `.dsk` file 1 s after the last write; works on the board (files created, renamed and deleted in TIKO). On-screen disk menu (DRIVE side button or F12) to choose images from either card, eject, write protect, reset; works on the board. Key help page (NMI side button or F11); works on the board |
+| 🔶 | Hard disk | WD1010 hard disk card on ports 20-27, two 8 MB images served sector by sector from the SD card by the helper; disk menu entries for hard disks 0 and 1. TIKO boots from a hard disk image; works on the board (7 December 2026) |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
 
 Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)

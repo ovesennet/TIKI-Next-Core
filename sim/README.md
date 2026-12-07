@@ -121,6 +121,17 @@ python tools/mkwritetest.py sim/out/wtest.dsk --expect sim/out/wtest_expect.dsk
 
 **Disk menu (6 December 2026):** `-MenuTest` presses the menu button and keys from the testbench and prints the menu's text window after every step (`>` marks a highlighted row). Script: open the menu, RETUR (browser in `0:/TIKI100`), RETUR on `..` (card root), down twice, RETUR (`Disks`), down, RETUR (`T200 test.dsk`), BRYT. Result: every screen as intended, drive A changed to the 200K image ("Loading ...", 204800 bytes), the menu closed and the Tiki resumed; `machines/tiki100/TIKI100.CFG` on the card holds `A=0:/Disks/T200 test.dsk`. `-Generics '-gMENU_DOWNS=21'` presses down that many times in the image folder (default 1). **7 December 2026:** with 25 images in `Disks` and `MENU_DOWNS=21` the list scrolls (rows from `Game 12.dsk`), only the changed rows are redrawn, and `Game 30.dsk` is chosen and loaded; a file named `Låderunner langt navn æøå.dsk` is listed and loaded under its long name (firmware version 5). `-Generics '-gHELP_TRACE_MS=100'` reports the helper's program counter (found a slow-SPI fault this way).
 
+**Hard disk boot (7 December 2026):**
+
+```powershell
+./sim/run_tb_system.ps1 -RunMs 7000 -Generics '-gTRACE_HD=true' -Extra 'HD0.DSK=<path to HD0.dsk>','machines/tiki100/TIKI100.CFG=<file with the line HD0=0:/HD0.DSK>'
+```
+
+- `-gTRACE_HD=true` reports every access the Tiki makes to ports 21-27, with its program counter, and counts the data port accesses in between.
+- The image used is TIKIEMUL's `HD0.dsk`. With no floppy in A, the monitor tries drive A for about 0.8 s, then probes the hard disk, reads its boot sector and loads TIKO 4.01 from it.
+- Each READ SECTOR keeps the controller busy 2.1 ms (firmware version 6).
+- 7 s of machine time take a few minutes with NVC.
+
 **Key help page (7 December 2026):** `-Generics '-gHELP_TEST=true','-gMENU_AT_MS=1300'` presses the help button after start-up, prints the page, then presses SPACE: the page shows the 22 keys, the Tiki is paused while it is up and runs again after the key.
 
 ```powershell
@@ -147,6 +158,16 @@ Self-checking, about a second. `sd_card_model.vhd` is a model of an SD card in S
 Self-checking, about 20 seconds. Image memory of 1 MB with a byte pattern that differs in every sector: drive 0 holds a 400K image, drive 1 a 90K single-density image. Time runs 10 times faster than in the Tiki. Checks: not ready (no drive, motor off), restore, seek with and without verify, seek error past the last track, step / step in / step out, index pulses, read sector on both sides, multiple sectors ending in "record not found", sector out of range, wrong density, wrong track register, side 1 of a one-sided disk, read address (with CRC; the sector register gets the track number), write sector and read it back, write protect, force interrupt (busy and idle), separate head positions per drive, single-density 128-byte sectors, and write track (format) filling a track.
 
 **Result (6 December 2026):** all checks pass. **The testbench itself has been tested:** ignoring the side bit, a side-major image layout, no density check, no write protect and a multi-sector read that does not advance are each caught.
+
+## `tb_tiki_hdc` – the hard disk controller
+
+```powershell
+./sim/run_tb_hdc.ps1
+```
+
+Self-checking, a few seconds. A host model answers the controller's requests as the helper does: a read fills the buffer with a pattern made from the block number, a write is compared with what the "Tiki" wrote. Checks: no image on the drive (every port FF, commands ignored), the ROM's probe (512 bytes to the data port, the sector number read back, RESTORE, status 50), READ SECTOR (busy, block 178 on drive 0 for cylinder 5 / head 1 / sector 3, then DRQ and the 512 bytes, DRQ off after the last), WRITE SECTOR (DRQ at once, busy after 512 bytes, block 8175, the host sees the same bytes), heads 2–3 on drive 1, sector 17 and a host error (ERROR, error register 10), an unknown command (error register 04).
+
+**Result (7 December 2026):** all checks pass.
 
 ## `tb_ps2_keyboard` – the PS/2 keyboard
 

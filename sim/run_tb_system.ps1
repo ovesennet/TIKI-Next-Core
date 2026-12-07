@@ -47,6 +47,7 @@ $sources = @(
     'rtl/common/ay8912.vhd',
     'rtl/common/spi_master.vhd',
     'rtl/tiki/tiki_fdc.vhd',
+    'rtl/tiki/tiki_hdc.vhd',
     'rtl/tiki/tiki100_core.vhd',
     'platform/zxnext_ks3/rtl/ks3_sram.vhd',
     'platform/zxnext_ks3/rtl/ks3_helper.vhd',

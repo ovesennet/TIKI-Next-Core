@@ -10,6 +10,8 @@
  * Then, in a loop:
  *   - writing back: when the FDC has written nothing for WRITE_BACK_MS, the
  *     blocks it wrote are copied from the SRAM into the image files
+ *   - hard disk: a sector the Tiki's hard disk card asks for is read from or
+ *     written to the image file (hd.c)
  *   - the menu button (DRIVE side button or F12) opens the disk menu, the
  *     help button (NMI side button or F11) the key help page
  */
@@ -17,8 +19,9 @@
 #include "hw.h"
 #include "disk.h"
 #include "menu.h"
+#include "hd.h"
 
-#define FW_VERSION    5
+#define FW_VERSION    6
 #define WRITE_BACK_MS 1000
 
 void dbg_puts(const char *s)
@@ -75,6 +78,7 @@ void main(void)
     btn_prev = MENU_BTN & 1;
     hbtn_prev = (MENU_BTN >> 1) & 1;
     for (;;) {
+        hd_service();
         now = ms_now();
         if (FDC_WCOUNT != wcount_last) {
             wcount_last = FDC_WCOUNT;

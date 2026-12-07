@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-#define HW_VERSION_EXPECTED 1
+#define HW_VERSION_EXPECTED 2
 
 __sfr __at 0x00 SPI_DATA;     /* write: send a byte; read: last byte received */
 __sfr __at 0x01 SPI_CTRL;     /* read: bit 0 busy; write: chip selects (bit 0 card 0, bit 1 card 1) */
@@ -34,6 +34,12 @@ __sfr __at 0x50 OSD_ADDR_LO;  /* text address: row * 64 + column */
 __sfr __at 0x51 OSD_ADDR_HI;
 __sfr __at 0x52 OSD_DATA;     /* write a character, address + 1 */
 __sfr __at 0x53 OSD_SHOW;     /* bit 0: show the text window */
+__sfr __at 0x70 HD_REQ;       /* read: bit 0 read, bit 1 write, bit 2 drive; write: done, bit 0 = failed */
+__sfr __at 0x71 HD_BLK_LO;    /* the request's 512-byte block in the image */
+__sfr __at 0x72 HD_BLK_HI;
+__sfr __at 0x73 HD_BUF_RST;   /* write: buffer index to 0 */
+__sfr __at 0x74 HD_BUF;       /* buffer byte at the index, index + 1 */
+__sfr __at 0x75 HD_MOUNT;     /* bits 1-0: hard disk 0/1 has an image */
 __sfr __at 0x6C MENU_BTN;     /* bit 0: DRIVE side button or F12, bit 1: NMI side button or F11 */
 __sfr __at 0xFE HW_VERSION;
 __sfr __at 0xFF DEBUG_OUT;

@@ -217,7 +217,7 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
        | 100000–1C7FFF | Drive A image (up to 800K) |
        | 200000–2C7FFF | Drive B image (up to 800K) |
 
-       Helper I/O ports: 00 SPI data (write starts a transfer), 01 SPI status / chip selects, 02 SPI clock divider, 08 window page, 10–13 drive A size and write protect, 14–17 drive B, 18 FDC write counter, 20–22 dirty bitmap (index, read-and-clear with auto-increment), 30–31 millisecond timer, 40 Tiki pause / reset, FE hardware version, FF debug character (printed in simulation).
+       Helper I/O ports: 00 SPI data (write starts a transfer), 01 SPI status / chip selects, 02 SPI clock divider, 08 window page, 10–13 drive A size and write protect, 14–17 drive B, 18 FDC write counter, 20–22 dirty bitmap (index, read-and-clear with auto-increment), 30–31 millisecond timer, 40 Tiki pause / reset, 70–75 hard disk requests and sector buffer (hardware version 2), FE hardware version, FF debug character (printed in simulation).
 
        ~~Resource estimate: about 11 more block RAMs (8 helper, 1 text buffer, 1 font, 1 dirty bitmap), 45 of 50 in all. If that gets tight, the Tiki's 64K main RAM can move from block RAM to the SRAM.~~
 
@@ -239,7 +239,7 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
        | Testing | `osd_text` with a self-checking testbench (pixels against a model); the menu firmware in `tb_ks3_system` with keys pressed by the testbench and the text buffer printed as text. | (e) on the board; (f) ✅ settings file (with the menu).
 8. ⬜ DART/PIO, optional display modes and configuration
 9. ⬜ (Optional) MiSTer port
-10. ⬜ Hard disk: the WD1010 Winchester controller on ports 20-27 (an expansion card on the real machine). The monitor ROM already has the driver and boots from it (drive 4). 8 MB images (256 cylinders × 2 heads × 16 sectors × 512 bytes), two drives, served sector by sector from the SD card by the helper. Researched 7 December 2026: [research/hard-disk.md](research/hard-disk.md). Found at the same time: the core decodes only A4-A2 for I/O, so ports 20-3F alias 00-1F; the real board (and MAME) also decode A7-A5
+10. ✅ Hard disk: built, simulated and working on the board (7 December 2026). TIKO 4.01 boots from TIKIEMUL's `HD0.dsk` in simulation; see "As built" in [research/hard-disk.md](research/hard-disk.md). The I/O decoding now includes A7-A5. The WD1010 Winchester controller on ports 20-27 (an expansion card on the real machine). The monitor ROM already has the driver and boots from it (drive 4). 8 MB images (256 cylinders × 2 heads × 16 sectors × 512 bytes), two drives, served sector by sector from the SD card by the helper. Researched 7 December 2026: [research/hard-disk.md](research/hard-disk.md). Found at the same time: the core decodes only A4-A2 for I/O, so ports 20-3F alias 00-1F; the real board (and MAME) also decode A7-A5 (fixed 7 December 2026)
 
 ## 8. Sources and references
 

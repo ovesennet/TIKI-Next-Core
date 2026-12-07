@@ -19,6 +19,10 @@
 -- image with the default 1), BRYT
 -- (close). The menu's text window is printed after every step.
 --
+-- TRACE_HD: every access of the Tiki to the hard disk ports 21-27 is
+-- reported with the Tiki's program counter; data port (20) accesses are
+-- counted in between.
+--
 -- Exploratory, like tb_tiki100_core. Run with sim/run_tb_system.ps1.
 -- ============================================================================
 
@@ -41,7 +45,8 @@ entity tb_ks3_system is
     HELP_TRACE_MS : natural := 0;
     MENU_DOWNS  : natural := 1;      -- MENU_TEST: downs in the image folder
     HOLD_KEY    : natural := 127;    -- Tiki key held from the start (127 = none)
-    HELP_TEST   : boolean := false   -- at MENU_AT_MS: help button, then a key
+    HELP_TEST   : boolean := false;  -- at MENU_AT_MS: help button, then a key
+    TRACE_HD    : boolean := false   -- report the Tiki's hard disk port accesses
   );
 end entity;
 
@@ -86,7 +91,7 @@ begin
       ram_ub_n => ram_ub_n,
       sd_cs0_n => sd_cs0_n, sd_cs1_n => sd_cs1_n, sd_sck => sd_sck,
       sd_mosi => sd_mosi, sd_miso => sd_miso,
-      fd_busy => open, dbg_wr => dbg_wr, dbg_char => dbg_char,
+      fd_busy => open, hd_busy => open, dbg_wr => dbg_wr, dbg_char => dbg_char,
       menu_btn => menu_btn, help_btn => help_btn, osd_we => osd_we, osd_addr => osd_addr,
       osd_data => osd_data, osd_show => osd_show);
 
@@ -234,6 +239,37 @@ begin
       wait for HELP_TRACE_MS * 1 ms;
       report "helper PC " & to_hstring(pc) & " SP " & to_hstring(sp) &
              ", SD reads " & integer'image(nreads) severity note;
+    end loop;
+  end process;
+
+  -- the Tiki's hard disk port accesses (data port 20 only counted)
+  hd_trace : process
+    alias hwr  is << signal .tb_ks3_system.dut.core.hdc_wr : std_logic >>;
+    alias hrd  is << signal .tb_ks3_system.dut.core.hdc_rd : std_logic >>;
+    alias ha   is << signal .tb_ks3_system.dut.core.hdc_addr : std_logic_vector(2 downto 0) >>;
+    alias hd   is << signal .tb_ks3_system.dut.core.wr_data : std_logic_vector(7 downto 0) >>;
+    alias hq   is << signal .tb_ks3_system.dut.core.hdc_dout : std_logic_vector(7 downto 0) >>;
+    alias tpc  is << signal .tb_ks3_system.dut.core.cpu.u0.PC : unsigned(15 downto 0) >>;
+    variable ndata : natural := 0;
+  begin
+    if not TRACE_HD then
+      wait;
+    end if;
+    loop
+      wait until rising_edge(clk) and (hwr = '1' or hrd = '1');
+      if ha = "000" then
+        ndata := ndata + 1;
+      else
+        if ndata > 0 then
+          report "HD: " & integer'image(ndata) & " data port accesses" severity note;
+          ndata := 0;
+        end if;
+        if hwr = '1' then
+          report "HD: OUT (2" & to_hstring(ha) & ")," & to_hstring(hd) & "  PC " & to_hstring(tpc) severity note;
+        else
+          report "HD: IN (2" & to_hstring(ha) & ") = " & to_hstring(hq) & "  PC " & to_hstring(tpc) severity note;
+        end if;
+      end if;
     end loop;
   end process;
 

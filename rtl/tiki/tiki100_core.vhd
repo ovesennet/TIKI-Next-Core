@@ -11,7 +11,6 @@
 --   * Keyboard column reader (I/O 00-03) with the 4-bit column counter
 --   * AY-3-8912 sound generator (I/O 16 address, 17 data; ay8912) at 2 MHz;
 --     port A (register 14) is the vertical scroll. Mono audio out.
---     is used. No sound yet.
 --   * Z80 CTC (I/O 18-1B, z80_ctc) at 2 MHz, wired as in MAME: TRG0/TRG1 =
 --     the 2 MHz clock, TRG2 = ZC/TO0, TRG3 = ZC/TO2. It is the interrupt
 --     source (mode 2 vectors); the monitor reads the keyboard in its
@@ -21,6 +20,11 @@
 --     platform says where each image is and how big it is (fd_size*, 0 = no
 --     disk). System register: bits 1-0 drive select, bit 4 single density,
 --     bit 6 motor.
+--   * Hard disk card: WD1010 controller (I/O 20-27, tiki_hdc). The sectors
+--     come from a host on the platform (hd_* port), one at a time.
+--
+-- I/O decoding: the main board's devices are at 00-1F only (A7-A5 = 0), as
+-- on the real board and in MAME; 20-FF is the expansion bus.
 --
 -- Not implemented yet (reads return FF, writes are ignored):
 --   DART (04-07), PIO (08-0B), the extra M1 wait state and the VIWT wait
@@ -90,6 +94,22 @@ entity tiki100_core is
     fd_mem_ack  : in  std_logic := '0';
     fd_busy     : out std_logic;                      -- for a drive lamp
 
+    -- Hard disk card (see tiki_hdc): drives with an image, and the host
+    -- that serves the sectors
+    hd_mounted   : in  std_logic_vector(1 downto 0) := "00";
+    hd_req_rd    : out std_logic;
+    hd_req_wr    : out std_logic;
+    hd_req_drive : out std_logic;
+    hd_req_block : out std_logic_vector(12 downto 0);
+    hd_done      : in  std_logic := '0';
+    hd_done_err  : in  std_logic := '0';
+    hd_buf_rst   : in  std_logic := '0';
+    hd_buf_rd    : in  std_logic := '0';
+    hd_buf_wr    : in  std_logic := '0';
+    hd_buf_din   : in  std_logic_vector(7 downto 0) := (others => '0');
+    hd_buf_q     : out std_logic_vector(7 downto 0);
+    hd_busy      : out std_logic;
+
     -- Lamps on the keyboard (1 = lit)
     led_grafikk : out std_logic;
     led_lock    : out std_logic;
@@ -142,8 +162,11 @@ architecture rtl of tiki100_core is
   signal key_col     : unsigned(3 downto 0) := (others => '0');
   signal key_data    : std_logic_vector(7 downto 0);
 
-  -- I/O device select from A4..A2
+  -- I/O device select from A4..A2; the main board's devices are only at
+  -- 00-1F (A7-A5 = 0), 20-FF is the expansion bus
   signal io_dev      : std_logic_vector(2 downto 0);
+  signal io_lo       : std_logic;
+  signal io_rd_lo, io_wr_lo : std_logic;
 
   -- CTC
   signal int_n       : std_logic;
@@ -169,6 +192,12 @@ architecture rtl of tiki100_core is
   signal fdc_rd      : std_logic;
   signal fdc_addr    : std_logic_vector(1 downto 0);
   signal fdc_dout    : std_logic_vector(7 downto 0);
+
+  -- Hard disk
+  signal hdc_wr      : std_logic;
+  signal hdc_rd      : std_logic;
+  signal hdc_addr    : std_logic_vector(2 downto 0);
+  signal hdc_dout    : std_logic_vector(7 downto 0);
 
 begin
 
@@ -209,7 +238,10 @@ begin
   io_rd  <= not iorq_n and not rd_n and m1_n;   -- M1 + IORQ is an interrupt acknowledge
   io_wr  <= not iorq_n and not wr_n;
 
-  io_dev <= cpu_a(4 downto 2);
+  io_dev   <= cpu_a(4 downto 2);
+  io_lo    <= '1' when cpu_a(7 downto 5) = "000" else '0';
+  io_rd_lo <= io_rd and io_lo;
+  io_wr_lo <= io_wr and io_lo;
 
   ---------------------------------------------------------------------------
   -- CTC (18-1B) and interrupts
@@ -241,7 +273,7 @@ begin
 
   ce_ctc    <= ce_cpu and ce_half;
   ctc_ch    <= wr_addr(1 downto 0) when ctc_wr = '1' else cpu_a(1 downto 0);
-  ctc_wr    <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 2) = "110" else '0';
+  ctc_wr    <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 2) = "000110" else '0';
   iack      <= not m1_n and not iorq_n;
   fetch_act <= not m1_n and not mreq_n and not rd_n;
   fetch_end <= fetch_act_d and not fetch_act;
@@ -269,8 +301,8 @@ begin
   -- the end of the I/O cycle.
   ---------------------------------------------------------------------------
 
-  fdc_wr   <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 2) = "100" else '0';
-  fdc_rd   <= '1' when io_rd_d = '1' and io_rd = '0' and rd_addr(4 downto 2) = "100" else '0';
+  fdc_wr   <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 2) = "000100" else '0';
+  fdc_rd   <= '1' when io_rd_d = '1' and io_rd = '0' and rd_addr(7 downto 2) = "000100" else '0';
   fdc_addr <= wr_addr(1 downto 0) when fdc_wr = '1' else
               rd_addr(1 downto 0) when fdc_rd = '1' else
               cpu_a(1 downto 0);
@@ -299,6 +331,40 @@ begin
       mem_din  => fd_mem_din,
       mem_ack  => fd_mem_ack,
       busy_out => fd_busy
+    );
+
+  ---------------------------------------------------------------------------
+  -- Hard disk card (20-27), passed on once at the end of the I/O cycle
+  ---------------------------------------------------------------------------
+
+  hdc_wr   <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 3) = "00100" else '0';
+  hdc_rd   <= '1' when io_rd_d = '1' and io_rd = '0' and rd_addr(7 downto 3) = "00100" else '0';
+  hdc_addr <= wr_addr(2 downto 0) when hdc_wr = '1' else
+              rd_addr(2 downto 0) when hdc_rd = '1' else
+              cpu_a(2 downto 0);
+
+  hdc : entity work.tiki_hdc
+    port map (
+      clk       => clk,
+      reset     => reset,
+      addr      => hdc_addr,
+      wr        => hdc_wr,
+      rd        => hdc_rd,
+      din       => wr_data,
+      dout      => hdc_dout,
+      mounted   => hd_mounted,
+      req_rd    => hd_req_rd,
+      req_wr    => hd_req_wr,
+      req_drive => hd_req_drive,
+      req_block => hd_req_block,
+      done      => hd_done,
+      done_err  => hd_done_err,
+      buf_rst   => hd_buf_rst,
+      buf_rd    => hd_buf_rd,
+      buf_wr    => hd_buf_wr,
+      buf_din   => hd_buf_din,
+      buf_q     => hd_buf_q,
+      busy_out  => hd_busy
     );
 
   ---------------------------------------------------------------------------
@@ -357,7 +423,7 @@ begin
       cpu_we   => vid_we,
       io_addr  => cpu_a(4 downto 0),
       io_din   => cpu_do,
-      io_wr    => io_wr,
+      io_wr    => io_wr_lo,
       scroll   => ay_port_a,
       rgb      => rgb,
       de       => de,
@@ -375,8 +441,8 @@ begin
   ---------------------------------------------------------------------------
   -- AY-3-8912 (16 address, 17 data), each write passed on once
   ---------------------------------------------------------------------------
-  ay_addr_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 0) = "10110" else '0';
-  ay_data_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(4 downto 0) = "10111" else '0';
+  ay_addr_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 0) = x"16" else '0';
+  ay_data_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 0) = x"17" else '0';
 
   ay : entity work.ay8912
     port map (
@@ -407,7 +473,7 @@ begin
       else
         io_rd_d <= io_rd;
 
-        if io_wr = '1' then
+        if io_wr_lo = '1' then
           case io_dev is
             when "000" =>                                   -- 00-03 KEYS
               key_col <= (others => '0');
@@ -419,7 +485,7 @@ begin
         end if;
 
         -- Keyboard: the column counter steps after each read of 00-03
-        if io_rd_d = '1' and io_rd = '0' and io_dev = "000" then
+        if io_rd_d = '1' and io_rd = '0' and rd_addr(7 downto 2) = "000000" then
           key_col <= key_col + 1;
         end if;
       end if;
@@ -458,7 +524,9 @@ begin
       end if;
     elsif iack = '1' then
       cpu_di <= ctc_vector;                          -- interrupt acknowledge
-    elsif io_rd = '1' then
+    elsif io_rd = '1' and cpu_a(7 downto 3) = "00100" then
+      cpu_di <= hdc_dout;                            -- 20-27 hard disk
+    elsif io_rd_lo = '1' then
       case io_dev is
         when "110" =>
           cpu_di <= ctc_dout;
