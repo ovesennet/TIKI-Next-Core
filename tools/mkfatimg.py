@@ -8,7 +8,8 @@ partition holding the given files (folders and long file names allowed).
 
 PATH is the path on the card, e.g. TIKI100/A.DSK or "Disks/TIKO kjerne.dsk".
 Names that are not plain upper-case 8.3 names get long-name (LFN) entries
-and a ~1 short name, as Windows does. FAT16 keeps the image small (FAT32
+and a ~1 short name, as Windows does (short names in code page 850, as on
+a Norwegian Windows: ae oe aa are kept). FAT16 keeps the image small (FAT32
 needs at least 32 MB); FatFs reads both the same way.
 """
 import argparse
@@ -25,18 +26,25 @@ def short_name(name, used):
     base, dot, ext = name.rpartition('.')
     if not dot:
         base, ext = name, ''
-    legal = lambda s: ''.join(c for c in s.upper() if c.isalnum() or c in '_-~!#$%&()@^{}')
+    def oem(c):
+        try:
+            c.encode('cp850')
+            return True
+        except UnicodeEncodeError:
+            return False
+    legal = lambda s: ''.join(c for c in s.upper()
+                              if (c.isalnum() or c in '_-~!#$%&()@^{}') and oem(c))
     plain = (name == name.upper() and len(base) <= 8 and len(ext) <= 3 and
              legal(base) == base and legal(ext) == ext and base != '')
     b, e = legal(base), legal(ext)[:3]
     if plain:
-        return (b.ljust(8) + e.ljust(3)).encode('ascii'), False
+        return (b.ljust(8) + e.ljust(3)).encode('cp850'), False
     for n in range(1, 100):
         tail = '~%d' % n
         s = (b[:8 - len(tail)] + tail).ljust(8) + e.ljust(3)
         if s not in used:
             used.add(s)
-            return s.encode('ascii'), True
+            return s.encode('cp850'), True
     raise ValueError('too many similar names')
 
 

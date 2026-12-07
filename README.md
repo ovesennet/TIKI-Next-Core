@@ -4,7 +4,7 @@ An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z
 
 The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
 
-> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard is built in too (not yet tried on the board). There is no sound yet; the floppy controller boots TIKO in simulation but has no SD card access on the board yet. See [Progress](#progress).
+> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard is built in too (not yet tried on the board). Sound works through the audio jack and speaker. Floppy disk images load from the SD card, with an on-screen disk menu. See [Progress](#progress).
 
 ![The Tiki-100 monitor booting in simulation](docs/images/first-boot-simulation.png)
 
@@ -34,9 +34,9 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | ✅ | Keyboard | The Next keyboard mapped to the Tiki matrix; [key table](platform/zxnext_ks3/README.md#keyboard). Works on the board |
 | 🔶 | PS/2 keyboard | Positional mapping as in MAME, numeric keypad included; [key table](platform/zxnext_ks3/README.md#ps2-keyboard). Checked in simulation, not yet tried on the board |
 | ✅ | CTC and interrupts | Z80 CTC with mode 2 interrupts; the monitor's 62.5 Hz keyboard interrupt works on the board |
-| ⬜ | Sound (AY) | |
+| 🔶 | Sound (AY) | AY-3-8912 written from the data sheet, checked in simulation; on the Next through a delta-sigma DAC to the audio jack (both channels) and the internal speaker. Beeps and game sound effects work on the board; music not yet tried; no HDMI audio yet |
 | 🔶 | Floppy | FD1767 controller at sector level with disk images; boots TIKO in simulation |
-| 🔶 | Floppy (disk images from SD card) | Helper CPU reads FAT from the SD card and mounts `TIKI100/A.DSK` / `B.DSK`; TIKO boots and runs on the board. Writes go back into the `.dsk` file 1 s after the last write; works on the board (files created, renamed and deleted in TIKO). On-screen disk menu (DRIVE side button or F12) to choose images from either card, eject, write protect, reset; works on the board. Key help page (NMI side button or F11) |
+| 🔶 | Floppy (disk images from SD card) | Helper CPU reads FAT from the SD card and mounts `TIKI100/A.DSK` / `B.DSK`; TIKO boots and runs on the board. Writes go back into the `.dsk` file 1 s after the last write; works on the board (files created, renamed and deleted in TIKO). On-screen disk menu (DRIVE side button or F12) to choose images from either card, eject, write protect, reset; works on the board. Key help page (NMI side button or F11); works on the board |
 | ⬜ | Serial/parallel, display options, MiSTer port | |
 
 Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)

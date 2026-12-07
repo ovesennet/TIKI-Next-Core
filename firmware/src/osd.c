@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (C) 2026 Tommy Ovesen
  *
- * osd.c - the on-screen text window. Text from FatFs is in code page 437;
+ * osd.c - the on-screen text window. Text from FatFs is in code page 865 (Nordic);
  * the window's font has ae oe aa AE OE AA at codes 1-6 and ASCII at 20-7E.
  */
 #include "osd.h"

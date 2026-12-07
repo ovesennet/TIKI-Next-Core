@@ -18,7 +18,7 @@
 #include "disk.h"
 #include "menu.h"
 
-#define FW_VERSION    4
+#define FW_VERSION    5
 #define WRITE_BACK_MS 1000
 
 void dbg_puts(const char *s)

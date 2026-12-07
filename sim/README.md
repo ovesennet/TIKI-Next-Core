@@ -69,6 +69,16 @@ Self-checking, takes a few seconds. Wired as in the Tiki (TRG0/TRG1 every CTC cl
 
 **Result (6 December 2026):** all 20 checks pass.
 
+## `tb_ay8912` – the sound chip
+
+```powershell
+./sim/run_tb_ay.ps1
+```
+
+Self-checking, about 15 seconds (the chip clock enable is on every clock). Checks: tone A with period 100 gives a whole wave every 1600 clocks, period 0 acts as 1 (16 clocks); the 16 steady levels (3 dB steps); noise on B with period 1 is high for exactly 65536 of the 131071 steps of one whole shift-register sequence; all 16 envelope shapes over three ramps, step by step against a model of the data sheet drawings; envelope period 3 gives a step every 48 clocks; register read-back masks, port A, and audio = A + B + C.
+
+**Result (7 December 2026):** all checks pass. **The testbench itself has been tested:** a held, alternating envelope that does not flip, other noise taps, and a tone prescaler of 16 instead of 8 are each caught.
+
 ## `tb_osd_text` – the menu's text window
 
 ```powershell
@@ -109,7 +119,7 @@ python tools/mkwritetest.py sim/out/wtest.dsk --expect sim/out/wtest_expect.dsk
 ./sim/run_tb_system.ps1 -DiskA sim/out/wtest.dsk -RunMs 7000 -SnapFrames 100000 -Dump
 ```
 
-**Disk menu (6 December 2026):** `-MenuTest` presses the menu button and keys from the testbench and prints the menu's text window after every step (`>` marks a highlighted row). Script: open the menu, RETUR (browser in `0:/TIKI100`), RETUR on `..` (card root), down twice, RETUR (`Disks`), down, RETUR (`T200 test.dsk`), BRYT. Result: every screen as intended, drive A changed to the 200K image ("Loading ...", 204800 bytes), the menu closed and the Tiki resumed; `machines/tiki100/TIKI100.CFG` on the card holds `A=0:/Disks/T200 test.dsk`. `-Generics '-gHELP_TRACE_MS=100'` reports the helper's program counter (found a slow-SPI fault this way).
+**Disk menu (6 December 2026):** `-MenuTest` presses the menu button and keys from the testbench and prints the menu's text window after every step (`>` marks a highlighted row). Script: open the menu, RETUR (browser in `0:/TIKI100`), RETUR on `..` (card root), down twice, RETUR (`Disks`), down, RETUR (`T200 test.dsk`), BRYT. Result: every screen as intended, drive A changed to the 200K image ("Loading ...", 204800 bytes), the menu closed and the Tiki resumed; `machines/tiki100/TIKI100.CFG` on the card holds `A=0:/Disks/T200 test.dsk`. `-Generics '-gMENU_DOWNS=21'` presses down that many times in the image folder (default 1). **7 December 2026:** with 25 images in `Disks` and `MENU_DOWNS=21` the list scrolls (rows from `Game 12.dsk`), only the changed rows are redrawn, and `Game 30.dsk` is chosen and loaded; a file named `Låderunner langt navn æøå.dsk` is listed and loaded under its long name (firmware version 5). `-Generics '-gHELP_TRACE_MS=100'` reports the helper's program counter (found a slow-SPI fault this way).
 
 **Key help page (7 December 2026):** `-Generics '-gHELP_TEST=true','-gMENU_AT_MS=1300'` presses the help button after start-up, prints the page, then presses SPACE: the page shows the 22 keys, the Tiki is paused while it is up and runs again after the key.
 

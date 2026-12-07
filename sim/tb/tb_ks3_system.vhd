@@ -15,7 +15,8 @@
 -- MENU_TEST: a scripted visit to the disk menu, starting at MENU_AT_MS:
 -- menu button, RETUR (choose an image for drive A, browser starts in the
 -- folder of A's image), RETUR on ".." (card root), down twice and RETUR (the
--- third entry, the Disks folder), down and RETUR (its first image), BRYT
+-- third entry, the Disks folder), down MENU_DOWNS times and RETUR (its first
+-- image with the default 1), BRYT
 -- (close). The menu's text window is printed after every step.
 --
 -- Exploratory, like tb_tiki100_core. Run with sim/run_tb_system.ps1.
@@ -38,6 +39,7 @@ entity tb_ks3_system is
     MENU_TEST   : boolean := false;
     MENU_AT_MS  : natural := 2000;
     HELP_TRACE_MS : natural := 0;
+    MENU_DOWNS  : natural := 1;      -- MENU_TEST: downs in the image folder
     HOLD_KEY    : natural := 127;    -- Tiki key held from the start (127 = none)
     HELP_TEST   : boolean := false   -- at MENU_AT_MS: help button, then a key
   );
@@ -136,7 +138,9 @@ begin
     tap(K_DOWN,  "down");
     tap(K_DOWN,  "down");
     tap(K_RETUR, "RETUR (open the third entry)");
-    tap(K_DOWN,  "down");
+    for i in 1 to MENU_DOWNS loop
+      tap(K_DOWN,  "down");
+    end loop;
     tap(K_RETUR, "RETUR (choose the image)");
     wait for 1000 ms;                          -- loading
     wait until rising_edge(clk); print_osd <= true; wait until rising_edge(clk); print_osd <= false;

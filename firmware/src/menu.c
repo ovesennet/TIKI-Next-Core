@@ -52,6 +52,18 @@ static void help(const char *h)
     osd_text(OSD_ROWS - 1, 0, h, OSD_COLS, 0);
 }
 
+/* the end of a path that does not fit in w characters: "..." + its tail */
+static const char *path_tail(const char *p, uint8_t w)
+{
+    static char t[OSD_COLS + 1];
+    uint16_t n = strlen(p);
+    if (n <= w)
+        return p;
+    strcpy(t, "...");
+    strcpy(t + 3, p + n - (w - 3));
+    return t;
+}
+
 static void message(const char *m)
 {
     osd_text(OSD_ROWS - 2, 0, m, OSD_COLS, 0);
@@ -96,14 +108,33 @@ static uint8_t next_entry(void)
     }
 }
 
-/* entry i: 0 = "..", then the folder's entries. In the card list: the cards. */
-static uint8_t get_entry(uint16_t i)
+/* The list, read in order: in a folder "..", then the folder's entries; in
+   the card list the cards. list_next() puts the next entry in fno. A full
+   redraw reads the folder once (reading it from the start for every row made
+   moving the cursor slow in big folders). */
+static uint16_t li;             /* index of the next entry */
+static uint8_t  lopen;          /* the folder is open */
+
+static void list_begin(void)
 {
-    uint16_t n = 1;
-    uint8_t c;
+    li = 0;
+    lopen = 0;
+}
+
+static void list_end(void)
+{
+    if (lopen)
+        f_closedir(&dir);
+    lopen = 0;
+}
+
+static uint8_t list_next(void)
+{
+    uint8_t c, k;
     if (!bpath[0]) {
+        k = (uint8_t)li++;
         for (c = 0; c < 2; c++) {
-            if (card_ok[c] && i-- == 0) {
+            if (card_ok[c] && k-- == 0) {
                 fno.fname[0] = '0' + c;
                 fno.fname[1] = ':';
                 fno.fname[2] = 0;
@@ -113,28 +144,42 @@ static uint8_t get_entry(uint16_t i)
         }
         return 0;
     }
-    if (i == 0) {
+    if (li == 0) {
+        li++;
         strcpy(fno.fname, "..");
         fno.fattrib = AM_DIR;
         return 1;
     }
-    if (f_opendir(&dir, bpath) != FR_OK)
-        return 0;
-    while (next_entry()) {
-        if (n++ == i) {
-            f_closedir(&dir);
-            return 1;
-        }
+    if (!lopen) {
+        if (f_opendir(&dir, bpath) != FR_OK)
+            return 0;
+        lopen = 1;
     }
-    f_closedir(&dir);
+    if (next_entry()) {
+        li++;
+        return 1;
+    }
     return 0;
+}
+
+/* entry i in fno; 0 if there is none */
+static uint8_t get_entry(uint16_t i)
+{
+    uint8_t ok;
+    list_begin();
+    while ((ok = list_next()) && i--)
+        ;
+    list_end();
+    return ok;
 }
 
 static uint16_t count_entries(void)
 {
     uint16_t n = 0;
-    while (get_entry(n))
+    list_begin();
+    while (list_next())
         n++;
+    list_end();
     return n;
 }
 
@@ -168,20 +213,34 @@ static void draw_entry(uint8_t row, uint8_t sel)
 
 static void draw_list(uint16_t top, uint16_t sel, uint16_t count)
 {
-    uint8_t r;
-    osd_text(1, 0, bpath[0] ? bpath : "SD cards", OSD_COLS, 0);
-    for (r = 0; r < LIST_ROWS; r++) {
-        if (top + r < count && get_entry(top + r))
-            draw_entry(LIST_TOP + r, top + r == sel);
-        else
-            osd_text(LIST_TOP + r, 0, "", OSD_COLS, 0);
+    uint8_t r = 0;
+    uint16_t i = 0;
+    osd_text(1, 0, bpath[0] ? path_tail(bpath, OSD_COLS) : "SD cards", OSD_COLS, 0);
+    list_begin();
+    while (r < LIST_ROWS && i < count && list_next()) {
+        if (i >= top) {
+            draw_entry(LIST_TOP + r, i == sel);
+            r++;
+        }
+        i++;
     }
+    list_end();
+    for (; r < LIST_ROWS; r++)
+        osd_text(LIST_TOP + r, 0, "", OSD_COLS, 0);
+}
+
+/* redraw one row of the list */
+static void draw_row(uint16_t i, uint16_t top, uint8_t sel)
+{
+    if (get_entry(i))
+        draw_entry(LIST_TOP + (uint8_t)(i - top), sel);
 }
 
 /* choose an image; returns its path in "chosen", or 0 if cancelled */
 static uint8_t browse(uint8_t drive)
 {
-    uint16_t count, top = 0, sel = 0;
+    uint16_t count, top = 0, sel = 0, osel, otop;
+    uint8_t full;
     char *p;
     uint8_t k, len;
 
@@ -212,6 +271,9 @@ static uint8_t browse(uint8_t drive)
             continue;
         if (k == K_BACK)
             return 0;
+        osel = sel;
+        otop = top;
+        full = 0;
         if (k == K_UP && sel > 0)
             sel--;
         else if (k == K_DOWN && sel + 1 < count)
@@ -242,12 +304,18 @@ static uint8_t browse(uint8_t drive)
             }
             count = count_entries();
             top = sel = 0;
+            full = 1;
         }
         if (sel < top)
             top = sel;
         if (sel >= top + LIST_ROWS)
             top = sel - LIST_ROWS + 1;
-        draw_list(top, sel, count);
+        if (full || top != otop) {
+            draw_list(top, sel, count);
+        } else if (sel != osel) {          /* only the two rows that change */
+            draw_row(osel, top, 0);
+            draw_row(sel, top, 1);
+        }
     }
 }
 
@@ -255,7 +323,7 @@ static uint8_t browse(uint8_t drive)
  * Key help page
  *-------------------------------------------------------------------------*/
 
-/* columns: Tiki key (12), Next keyboard (18), PS/2 keyboard; code page 437:
+/* columns: Tiki key (12), Next keyboard (18), PS/2 keyboard; code page 865:
    91 ae, 9B oe, 86 aa, 92 AE, 8F AA */
 static const char *const help_lines[] = {
     "CTRL        EXTEND + key      Ctrl",
@@ -336,8 +404,7 @@ static void draw_drive(uint8_t d)
     line[1] = ':';
     line[2] = ' ';
     if (dsize[d]) {
-        strncpy(line + 3, dpath[d], OSD_COLS - 18);
-        line[OSD_COLS - 15] = 0;
+        strcpy(line + 3, path_tail(dpath[d], OSD_COLS - 5 - (dwp[d] ? 12 : 0)));
         if (dwp[d])
             strcat(line, " (protected)");
     } else {
