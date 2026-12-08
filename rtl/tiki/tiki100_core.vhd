@@ -31,8 +31,16 @@
 --     CPU's turn in SWCLK's 800 ns period has passed (VIWT). Off with
 --     waits = '0'.
 --
+--   * Z80 PIO (I/O 08-0B, z80_pio), after the CTC in the interrupt daisy
+--     chain. Port A is the printer port's data lines, port B the printer
+--     status and cassette lines; nothing is connected to them except, with
+--     pr_sync = '1', the "printer port sync" cable that the Darklite demos
+--     need: VSYNC on port A bit 0 and HSYNC on bit 1, both active high (as
+--     in the MiSTer core's "Printer port sync" option). Unconnected lines
+--     read 1.
+--
 -- Not implemented yet (reads return FF, writes are ignored):
---   DART (04-07), PIO (08-0B).
+--   DART (04-07).
 --
 -- All writes are level-sensitive while WR_n is low, which is harmless for
 -- RAM and registers and avoids depending on exactly when the T80 drives its
@@ -54,6 +62,7 @@ entity tiki100_core is
     ce_pix     : in  std_logic;                       -- 20 MHz dot clock enable
     ce_cpu     : in  std_logic;                       -- 4 MHz CPU clock enable
     waits      : in  std_logic := '1';                -- the board's wait states
+    pr_sync    : in  std_logic := '0';                -- printer port sync cable
 
     -- ROM loading (e.g. from SRAM on the Next, or from the testbench).
     -- Write while reset is held.
@@ -71,14 +80,13 @@ entity tiki100_core is
     hsync_n    : out std_logic;
     vsync_n    : out std_logic;
 
-    -- External graphics read port and register state (EXT_VIDEO = true),
+    -- External graphics read port and line registers (EXT_VIDEO = true),
     -- for drawing the picture at another timing (tiki_video_hd)
     ext_clk    : in  std_logic := '0';
     ext_addr   : in  std_logic_vector(13 downto 0) := (others => '0');
     ext_q      : out std_logic_vector(15 downto 0);
-    pal_out    : out std_logic_vector(127 downto 0);
-    mode_out   : out std_logic_vector(7 downto 0);
-    scroll_out : out std_logic_vector(7 downto 0);
+    ext_line   : in  std_logic_vector(7 downto 0) := (others => '0');
+    ext_regs   : out std_logic_vector(143 downto 0);
 
     -- Sound: the AY's three channels added, 0-765 (unsigned)
     audio      : out unsigned(9 downto 0);
@@ -180,6 +188,17 @@ architecture rtl of tiki100_core is
 
   -- CTC
   signal int_n       : std_logic;
+  signal ctc_int_n   : std_logic;
+  signal ctc_ieo     : std_logic;
+  signal ctc_mine    : std_logic;
+  -- PIO
+  signal pio_wr      : std_logic;
+  signal pio_a       : std_logic_vector(1 downto 0);
+  signal pio_dout    : std_logic_vector(7 downto 0);
+  signal pio_pa_in   : std_logic_vector(7 downto 0);
+  signal pio_int_n   : std_logic;
+  signal pio_vector  : std_logic_vector(7 downto 0);
+  signal pio_mine    : std_logic;
   signal iack        : std_logic;
   signal ce_ctc      : std_logic;
   signal ce_half     : std_logic := '0';
@@ -377,13 +396,52 @@ begin
       wr      => ctc_wr,
       din     => wr_data,
       dout    => ctc_dout,
-      int_n   => int_n,
+      int_n   => ctc_int_n,
       iack    => iack,
       vector  => ctc_vector,
+      ieo     => ctc_ieo,
+      ack_mine => ctc_mine,
       fetch   => fetch_end,
       fetch_d => fetch_data,
       trg     => ctc_zc(2) & ctc_zc(0) & "11",
       zc      => ctc_zc
+    );
+
+  int_n <= ctc_int_n and pio_int_n;
+
+  ---------------------------------------------------------------------------
+  -- PIO (08-0B): A0 = port B, A1 = control. Each write is passed on once,
+  -- at the end of the I/O cycle.
+  ---------------------------------------------------------------------------
+
+  pio_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 2) = "000010" else '0';
+  pio_a  <= wr_addr(1 downto 0) when pio_wr = '1' else cpu_a(1 downto 0);
+  pio_pa_in <= "111111" & not hsync_n & not vsync_n when pr_sync = '1' else x"FF";
+
+  pio : entity work.z80_pio
+    port map (
+      clk      => clk,
+      reset    => reset,
+      sel_b    => pio_a(0),
+      cd       => pio_a(1),
+      wr       => pio_wr,
+      din      => wr_data,
+      dout     => pio_dout,
+      pa_in    => pio_pa_in,
+      pa_out   => open,
+      pa_dir   => open,
+      pb_in    => x"FF",
+      pb_out   => open,
+      pb_dir   => open,
+      int_n    => pio_int_n,
+      iei      => ctc_ieo,
+      ieo      => open,
+      up_req   => not ctc_int_n,
+      iack     => iack,
+      vector   => pio_vector,
+      ack_mine => pio_mine,
+      fetch    => fetch_end,
+      fetch_d  => fetch_data
     );
 
   ---------------------------------------------------------------------------
@@ -527,12 +585,11 @@ begin
       ext_clk  => ext_clk,
       ext_addr => ext_addr,
       ext_q    => ext_q,
-      pal_out  => pal_out,
-      mode_out => mode_out,
+      ext_line => ext_line,
+      ext_regs => ext_regs,
       swclk    => swclk
     );
 
-  scroll_out <= ay_port_a;
 
   ---------------------------------------------------------------------------
   -- AY-3-8912 (16 address, 17 data), each write passed on once
@@ -619,13 +676,19 @@ begin
         cpu_di <= ram_q;
       end if;
     elsif iack = '1' then
-      cpu_di <= ctc_vector;                          -- interrupt acknowledge
+      if pio_mine = '1' then                         -- interrupt acknowledge
+        cpu_di <= pio_vector;
+      else
+        cpu_di <= ctc_vector;
+      end if;
     elsif io_rd = '1' and cpu_a(7 downto 3) = "00100" then
       cpu_di <= hdc_dout;                            -- 20-27 hard disk
     elsif io_rd_lo = '1' then
       case io_dev is
         when "110" =>
           cpu_di <= ctc_dout;
+        when "010" =>
+          cpu_di <= pio_dout;
         when "100" =>
           cpu_di <= fdc_dout;
         when "000" =>

@@ -106,7 +106,7 @@ Details: [platform/zxnext_ks3/README.md](platform/zxnext_ks3/README.md)
 | [`rtl/third_party/`](rtl/third_party/) | Reused code (T80, AY …) under its own licences |
 | [`platform/zxnext_ks3/`](platform/zxnext_ks3/) | Top level, pins, build and SD card files for the Next KS3 |
 | [`sim/`](sim/) | Testbenches and run scripts |
-| [`software/`](software/) | Tiki-100 programs for testing the core, e.g. [`gfxtest`](software/gfxtest/) (graphics mode test on a floppy image) |
+| [`software/`](software/) | Tiki-100 programs for testing the core: [`gfxtest`](software/gfxtest/) (graphics mode test) and [`raster`](software/raster/) (printer port sync and PIO line interrupts), each on a floppy image |
 | [`tools/`](tools/) | Helper scripts (PROM decoder, image conversion) |
 | [`docs/`](docs/) | Plan, research and hardware documentation |
 | [`img/`](img/) | Photos of a real Tiki-100 (source for the cores-menu picture) |

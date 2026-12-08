@@ -111,7 +111,7 @@ The FPGA has 14 free block RAMs (36 of 50 used). The samples would need about 11
   - steps every 6, 12 and 20 ms give the matching seek loop, which stops 2 × the interval after the last step and is followed by the tail of the step sample;
   - with the setting off, there is silence.
 - System simulation: boot TIKO from a floppy and check the player's events (motor, steps during the boot).
-- On the board: listen. The first thing to judge is the volume relative to the AY.
+- On the board: listen. The first thing to judge is the volume relative to the AY. **Done 8 December 2026: the drive sounds work on the board.**
 
 ## Order of work
 

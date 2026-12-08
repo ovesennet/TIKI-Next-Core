@@ -32,11 +32,14 @@
 --     first, TEST bit at bit 15, hold register latching the 4 lowest bits at
 --     the mode's rate, palette lookup. tb_tiki_video_hd checks this dot for
 --     dot against tiki_video.
---   * Palette, mode register and scroll come from the Tiki clock domain and
---     are taken over through two registers. They are quasi-static, so a
---     change shows from the next dot or line. Effects that change the
---     palette in the middle of a frame can therefore appear a few lines off
---     (the output frame is not locked to the Tiki frame).
+--   * Palette, mode register and scroll come from tiki_video's line
+--     registers: for each Tiki line the values it was drawn with. So palette
+--     changes from line to line (raster bars), mode changes and split
+--     scrolling show on the right lines, although the output frame is not
+--     locked to the Tiki frame. A change made in the middle of a line shows
+--     from the next line. Where the output passes the Tiki's drawing
+--     position, the lines below come from the previous Tiki frame (as the
+--     graphics RAM does).
 -- ============================================================================
 
 library ieee;
@@ -65,10 +68,9 @@ entity tiki_video_hd is
     ram_addr  : out std_logic_vector(13 downto 0);
     ram_q     : in  std_logic_vector(15 downto 0);
 
-    -- Tiki register state (other clock domain)
-    pal_in    : in  std_logic_vector(127 downto 0);
-    mode_in   : in  std_logic_vector(7 downto 0);
-    scroll_in : in  std_logic_vector(7 downto 0);
+    -- line registers (tiki_video ext_line / ext_regs), 1 clock latency
+    line_addr : out std_logic_vector(7 downto 0);
+    line_regs : in  std_logic_vector(143 downto 0);
 
     -- video out
     rgb       : out std_logic_vector(7 downto 0);   -- RRRGGGBB
@@ -82,9 +84,9 @@ architecture rtl of tiki_video_hd is
 
   type pal_t is array (0 to 15) of std_logic_vector(7 downto 0);
 
-  signal pal_s1, pal_s2       : std_logic_vector(127 downto 0) := (others => '0');
-  signal mode_s1, mode_s2     : std_logic_vector(7 downto 0) := (others => '0');
-  signal scroll_s1, scroll_s2 : std_logic_vector(7 downto 0) := (others => '0');
+  signal pal_s2    : std_logic_vector(127 downto 0);
+  signal mode_s2   : std_logic_vector(7 downto 0);
+  signal scroll_s2 : std_logic_vector(7 downto 0);
 
   constant Y0 : natural := (V_VIS - PIC_LINES) / 2;      -- top edge of the picture
 
@@ -109,15 +111,12 @@ architecture rtl of tiki_video_hd is
 
 begin
 
-  -- clock domain crossing for the quasi-static registers
-  process (clk)
-  begin
-    if rising_edge(clk) then
-      pal_s1    <= pal_in;    pal_s2    <= pal_s1;
-      mode_s1   <= mode_in;   mode_s2   <= mode_s1;
-      scroll_s1 <= scroll_in; scroll_s2 <= scroll_s1;
-    end if;
-  end process;
+  -- the registers of the Tiki line being drawn (tline changes at the end
+  -- of the output line before, so they are there long before the picture)
+  line_addr <= std_logic_vector(tline);
+  pal_s2    <= line_regs(127 downto 0);
+  mode_s2   <= line_regs(135 downto 128);
+  scroll_s2 <= line_regs(143 downto 136);
 
   -- RAM address for the word being loaded in this slot
   process (hx, tline, scroll_s2)

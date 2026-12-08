@@ -428,7 +428,7 @@ void help_open(void)
  * Settings page
  *-------------------------------------------------------------------------*/
 
-#define NCONF 2
+#define NCONF 3
 
 static void draw_config(uint8_t sel)
 {
@@ -436,7 +436,12 @@ static void draw_config(uint8_t sel)
     strcpy(line, "Floppy drive sounds: ");
     strcat(line, snd_drive ? "on" : "off");
     osd_text(2, 1, line, OSD_COLS - 2, sel == 0);
-    osd_text(3, 1, "Back", OSD_COLS - 2, sel == 1);
+    strcpy(line, "Printer port sync:   ");
+    strcat(line, pr_sync ? "on" : "off");
+    osd_text(3, 1, line, OSD_COLS - 2, sel == 1);
+    osd_text(4, 1, "Back", OSD_COLS - 2, sel == 2);
+    osd_text(6, 1, "Printer port sync: VSYNC and HSYNC on the", OSD_COLS - 2, 0);
+    osd_text(7, 1, "printer port, the cable some demos need.", OSD_COLS - 2, 0);
     help(" Up/Down: move   RETUR: change   BRYT: back");
 }
 
@@ -456,9 +461,12 @@ static void config_page(void)
         else if (k == K_DOWN && sel + 1 < NCONF)
             sel++;
         else if (k == K_ENTER) {
-            if (sel == 1)
+            if (sel == 2)
                 break;
-            snd_set(!snd_drive);
+            if (sel == 0)
+                cfg_set(!snd_drive, pr_sync);
+            else
+                cfg_set(snd_drive, !pr_sync);
             changed = 1;
         } else if (k == K_NONE) {
             continue;

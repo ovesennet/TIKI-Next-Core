@@ -27,6 +27,9 @@
 --     priority is being served. During the acknowledge cycle (iack) the
 --     vector is vector(7:3) & channel & '0' and the channel is "in service"
 --     until the CPU fetches RETI (ED 4D), which the CTC sees on the bus.
+--     ieo (daisy chain output) is low while a channel is in service.
+--     ack_mine is high when the CTC answered the last acknowledge (it then
+--     puts its vector on the bus) until the next one.
 --
 -- trg(n) is a pulse input: one pulse = one active edge (the edge bit in the
 -- control word is ignored). zc(n) is a one-ce pulse. Channel 3 has a zc
@@ -53,6 +56,8 @@ entity z80_ctc is
     int_n    : out std_logic;
     iack     : in  std_logic;                       -- M1 + IORQ (level)
     vector   : out std_logic_vector(7 downto 0);    -- put on the bus during iack
+    ieo      : out std_logic;                       -- daisy chain output
+    ack_mine : out std_logic;                       -- answered the last iack
     fetch    : in  std_logic;                       -- single-clock strobe: an
     fetch_d  : in  std_logic_vector(7 downto 0);    -- M1 opcode byte was read
 
@@ -81,6 +86,7 @@ architecture rtl of z80_ctc is
   signal iack_d   : std_logic := '0';
   signal ack_ch   : natural range 0 to 3 := 0;
   signal last_ed  : std_logic := '0';
+  signal mine     : std_logic := '0';
 
   -- channel that may interrupt now (or 4 = none)
   function winner(p, s : std_logic_vector(3 downto 0)) return natural is
@@ -102,6 +108,8 @@ begin
   dout   <= std_logic_vector(cnt(to_integer(unsigned(ch))));
   int_n  <= '0' when winner(pending, inserv) /= 4 else '1';
   vector <= vec & std_logic_vector(to_unsigned(ack_ch, 2)) & '0';
+  ieo    <= '1' when inserv = "0000" else '0';
+  ack_mine <= mine;
 
   process (clk)
     variable c       : natural range 0 to 3;
@@ -122,6 +130,7 @@ begin
         iack_d  <= '0';
         last_ed <= '0';
         ack_ch  <= 0;
+        mine    <= '0';
       else
         p := pending;
 
@@ -191,9 +200,13 @@ begin
 
         -- interrupt acknowledge: the winning channel goes in service
         iack_d <= iack;
+        -- (decided on the registered state, the same that drives int_n, so
+        -- the CTC and the devices after it agree on who answers)
         if iack = '1' and iack_d = '0' then
-          w := winner(p, inserv);
+          w := winner(pending, inserv);
+          mine <= '0';
           if w /= 4 then
+            mine      <= '1';
             ack_ch    <= w;
             p(w)      := '0';
             inserv(w) <= '1';

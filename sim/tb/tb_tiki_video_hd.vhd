@@ -22,6 +22,10 @@
 -- Modes 11, 01 and 10, mode 11 again with scroll = 37, and mode 00 (hold,
 -- the whole picture a single colour). The 16-colour frame is also written to
 -- tiki<FMT>_<PIC_LINES>[_frame]_16c.ppm.
+-- Last, raster bars: in mode 11 a process writes the colour register on
+-- every Tiki line (at HSYNC, palette entry 0 rewritten at each line end),
+-- so entry 0 has another colour on each line; the output must show each
+-- line with its own colour (tiki_video's line registers).
 --
 -- Run with sim/run_tb_video_hd.ps1.
 -- ============================================================================
@@ -61,15 +65,22 @@ architecture sim of tb_tiki_video_hd is
   signal cpu_din  : std_logic_vector(7 downto 0)  := (others => '0');
   signal cpu_dout : std_logic_vector(7 downto 0);
   signal cpu_we   : std_logic := '0';
-  signal io_addr  : std_logic_vector(4 downto 0) := (others => '0');
-  signal io_din   : std_logic_vector(7 downto 0) := (others => '0');
-  signal io_wr    : std_logic := '0';
+  signal io_addr  : std_logic_vector(4 downto 0);
+  signal io_din   : std_logic_vector(7 downto 0);
+  signal io_wr    : std_logic;
+  signal s_addr   : std_logic_vector(4 downto 0) := (others => '0');
+  signal s_din    : std_logic_vector(7 downto 0) := (others => '0');
+  signal s_wr     : std_logic := '0';
+  signal r_din    : std_logic_vector(7 downto 0) := (others => '0');
+  signal r_wr     : std_logic := '0';
+  signal raster   : std_logic := '0';
+  signal t_hsync_n : std_logic;
   signal scroll   : std_logic_vector(7 downto 0) := (others => '0');
 
   signal ext_addr : std_logic_vector(13 downto 0);
   signal ext_q    : std_logic_vector(15 downto 0);
-  signal pal_out  : std_logic_vector(127 downto 0);
-  signal mode_out : std_logic_vector(7 downto 0);
+  signal ext_line : std_logic_vector(7 downto 0);
+  signal ext_regs : std_logic_vector(143 downto 0);
 
   signal rgb      : std_logic_vector(7 downto 0);
   signal de       : std_logic;
@@ -106,7 +117,7 @@ architecture sim of tb_tiki_video_hd is
   type line_t is array (0 to 1023) of std_logic_vector(7 downto 0);
 
   -- Reference model (MAME screen_update) for one Tiki line
-  function ref_line(row : natural; mode : natural) return line_t is
+  function ref_line(row : natural; mode : natural; c0 : integer := -1) return line_t is
     variable res  : line_t;
     variable a    : natural;
     variable data : unsigned(15 downto 0);
@@ -126,7 +137,11 @@ architecture sim of tb_tiki_video_hd is
         if latch then
           cur := to_integer(data(3 downto 0));
         end if;
-        res(h * 16 + dot) := TEST_PAL(cur);
+        if cur = 0 and c0 >= 0 then
+          res(h * 16 + dot) := std_logic_vector(to_unsigned(c0, 8));
+        else
+          res(h * 16 + dot) := TEST_PAL(cur);
+        end if;
         data := shift_right(data, 1);
         if (h / 2) mod 2 = 1 then data(15) := '1'; end if;
       end loop;
@@ -146,9 +161,30 @@ begin
       cpu_addr => cpu_addr, cpu_din => cpu_din, cpu_dout => cpu_dout, cpu_we => cpu_we,
       io_addr => io_addr, io_din => io_din, io_wr => io_wr,
       scroll => scroll,
-      rgb => open, de => open, hsync_n => open, vsync_n => open,
+      rgb => open, de => open, hsync_n => t_hsync_n, vsync_n => open,
       ext_clk => clk_hd, ext_addr => ext_addr, ext_q => ext_q,
-      pal_out => pal_out, mode_out => mode_out);
+      ext_line => ext_line, ext_regs => ext_regs);
+
+  io_addr <= "10100" when raster = '1' else s_addr;
+  io_din  <= r_din   when raster = '1' else s_din;
+  io_wr   <= r_wr    when raster = '1' else s_wr;
+
+  -- raster bars: at HSYNC of line L, the colour for line L + 1 (stored
+  -- inverted, so entry 0 becomes the line number)
+  rast : process
+    alias vcnt is << signal .tb_tiki_video_hd.tiki.vcnt : unsigned(8 downto 0) >>;
+    variable n : natural;
+  begin
+    wait until falling_edge(t_hsync_n);
+    if raster = '1' then
+      n := (to_integer(vcnt) + 1) mod 312;
+      wait until rising_edge(clk);
+      r_din <= not std_logic_vector(to_unsigned(n mod 256, 8));
+      r_wr  <= '1';
+      wait until rising_edge(clk);
+      r_wr  <= '0';
+    end if;
+  end process;
 
   dut : entity work.tiki_video_hd
     generic map (
@@ -164,18 +200,18 @@ begin
     port map (
       clk => clk_hd, reset => reset,
       ram_addr => ext_addr, ram_q => ext_q,
-      pal_in => pal_out, mode_in => mode_out, scroll_in => scroll,
+      line_addr => ext_line, line_regs => ext_regs,
       rgb => rgb, de => de, hsync => hsync, vsync => vsync);
 
   stim : process
     procedure io_write(a : natural; d : natural) is
     begin
       wait until rising_edge(clk);
-      io_addr <= std_logic_vector(to_unsigned(a, 5));
-      io_din  <= std_logic_vector(to_unsigned(d, 8));
-      io_wr   <= '1';
+      s_addr <= std_logic_vector(to_unsigned(a, 5));
+      s_din  <= std_logic_vector(to_unsigned(d, 8));
+      s_wr   <= '1';
       wait until rising_edge(clk);
-      io_wr   <= '0';
+      s_wr   <= '0';
     end procedure;
 
     procedure mem_write(a : natural; d : natural) is
@@ -189,7 +225,8 @@ begin
     end procedure;
 
     procedure capture(mode : natural; scr : natural; name : string;
-                      ppm : boolean; errors : inout natural) is
+                      ppm : boolean; errors : inout natural;
+                      rast : boolean := false) is
       file f        : text;
       variable l    : line;
       variable exp_line : line_t;
@@ -199,7 +236,12 @@ begin
       variable px, py : natural;
       variable tl, last_tl : integer := -1;
     begin
-      io_write(16#0C#, mode * 16);
+      if rast then
+        io_write(16#0C#, 16#80# + mode * 16);   -- entry 0, rewritten every line
+        raster <= '1';
+      else
+        io_write(16#0C#, mode * 16);
+      end if;
       scroll <= std_logic_vector(to_unsigned(scr, 8));
       -- let the change settle, then start at the next whole frame
       wait until falling_edge(vsync);
@@ -220,7 +262,11 @@ begin
         if y >= Y0 and y < Y0 + PIC_LINES then
           tl := (y - Y0) * 256 / PIC_LINES;
           if tl /= last_tl then
-            exp_line := ref_line((tl + scr) mod 256, mode);
+            if rast then
+              exp_line := ref_line((tl + scr) mod 256, mode, tl);
+            else
+              exp_line := ref_line((tl + scr) mod 256, mode);
+            end if;
             last_tl := tl;
           end if;
         end if;
@@ -284,6 +330,7 @@ begin
     capture(2, 0,  "4c",         false, errors);
     capture(3, 37, "16c_scroll", false, errors);
     capture(0, 0,  "hold",       false, errors);
+    capture(3, 0,  "raster",     false, errors, true);
 
     running <= false;
     if errors = 0 then

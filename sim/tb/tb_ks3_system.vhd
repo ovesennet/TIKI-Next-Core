@@ -86,7 +86,7 @@ begin
       keys => keys,
       rgb => rgb, de => de, hsync_n => hsync_n, vsync_n => vsync_n,
       ext_clk => '0', ext_addr => (others => '0'), ext_q => open,
-      pal_out => open, mode_out => open, scroll_out => open,
+      ext_line => (others => '0'), ext_regs => open,
       ram_addr => ram_addr, ram_data => ram_data, ram_cs_n => ram_cs_n,
       ram_oe_n => ram_oe_n, ram_we_n => ram_we_n, ram_lb_n => ram_lb_n,
       ram_ub_n => ram_ub_n,

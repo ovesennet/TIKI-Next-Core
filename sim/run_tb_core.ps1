@@ -4,7 +4,7 @@
 # Output: sim/out/tiki_boot_<n>.ppm + .png and a PC/system register trace.
 # Usage: ./sim/run_tb_core.ps1 [-RunMs 1000] [-SnapFrames 10] [-Disk0 <image.dsk>]
 #        [-Generics '-gTRACE_IO=true', ...]   (extra testbench generics)
-#        [-Sim nvc|ghdl]
+#        [-Sim nvc|ghdl] [-Rom <rom.bin>]   (another ROM than the monitor)
 # NVC is used when it is installed: about 7.5 times faster than GHDL's mcode
 # build on this design. Set $env:NVC to nvc.exe if it is not found.
 param(
@@ -12,7 +12,8 @@ param(
     [int]$SnapFrames = 10,
     [string]$Disk0 = '',
     [string[]]$Generics = @(),
-    [string]$Sim = ''
+    [string]$Sim = '',
+    [string]$Rom = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -30,6 +31,7 @@ $sources = @(
     'rtl/tiki/tiki_memdec.vhd',
     'rtl/tiki/tiki_video.vhd',
     'rtl/common/z80_ctc.vhd',
+    'rtl/common/z80_pio.vhd',
     'rtl/common/ay8912.vhd',
     'rtl/tiki/tiki_fdc.vhd',
     'rtl/tiki/tiki_hdc.vhd',
@@ -50,7 +52,7 @@ if (-not $nvc) {
 if (-not $Sim) { $Sim = if ($nvc) { 'nvc' } else { 'ghdl' } }
 
 $g = @("-gRUN_MS=$RunMs", "-gSNAP_FRAMES=$SnapFrames",
-       "-gROM_FILE=$(Join-Path $root 'roms/tikirom-2.03w.u10')") + $Generics
+       "-gROM_FILE=$(if ($Rom) { (Resolve-Path $Rom).Path } else { Join-Path $root 'roms/tikirom-2.03w.u10' })") + $Generics
 if ($Disk0) { $g += "-gDISK0=$Disk0" }
 
 Push-Location $out

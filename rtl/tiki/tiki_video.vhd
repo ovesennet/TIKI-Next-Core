@@ -31,9 +31,13 @@
 --
 -- External read port (generic EXT_PORT = true): a second copy of the
 -- graphics RAM, written together with the first, that another module can
--- read on its own clock (ext_clk). Together with pal_out, mode_out and
--- scroll this lets tiki_video_hd draw the same picture at 1280 x 720 for
--- VGA/HDMI. The copy costs 8 more block RAMs (36 Kbit each).
+-- read on its own clock (ext_clk), and the line registers: for each of the
+-- 256 visible lines, the palette, mode register and scroll as they were
+-- when the line was drawn (taken at the start of the line, just after the
+-- palette write). With them tiki_video_hd draws the same picture at another
+-- timing for VGA/HDMI, including palette changes from line to line (raster
+-- bars). The copy costs 8 more block RAMs (36 Kbit each), the line
+-- registers 2.
 -- ============================================================================
 
 library ieee;
@@ -45,8 +49,8 @@ entity tiki_video is
     H_SYNC_START : natural := 66;   -- ASSUMPTION: words (16 dots) from line start
     H_SYNC_LEN   : natural := 6;    -- 6 words = 96 dots = 4.8 us (fig. 4.3)
     V_TOTAL      : natural := 312;  -- 256 active + approx. 3.6 ms VBLANK (56 lines)
-    V_SYNC_START : natural := 272;  -- ASSUMPTION
-    V_SYNC_LEN   : natural := 3;    -- ASSUMPTION
+    V_SYNC_START : natural := 275;  -- ASSUMPTION (as the MiSTer core)
+    V_SYNC_LEN   : natural := 4;    -- ASSUMPTION (as the MiSTer core)
     EXT_PORT     : boolean := false -- add the external read port
   );
   port (
@@ -81,9 +85,11 @@ entity tiki_video is
     ext_addr : in  std_logic_vector(13 downto 0) := (others => '0');
     ext_q    : out std_logic_vector(15 downto 0);
 
-    -- Register state for an external renderer (clk domain)
-    pal_out  : out std_logic_vector(127 downto 0);  -- entry n = bits 8n+7..8n
-    mode_out : out std_logic_vector(7 downto 0);
+    -- Line registers (EXT_PORT = true), read on ext_clk one clock after
+    -- ext_line: bits 8n+7..8n palette entry n, 135..128 mode register,
+    -- 143..136 scroll
+    ext_line : in  std_logic_vector(7 downto 0) := (others => '0');
+    ext_regs : out std_logic_vector(143 downto 0);
 
     -- SWCLK (U101 QD on the board): bit 3 of the dot counter, 800 ns period,
     -- high in the second half of each 16-dot word. The CPU's graphics RAM
@@ -233,14 +239,39 @@ begin
     end process;
   end generate;
 
-  gen_no_ext : if not EXT_PORT generate
-    ext_q <= (others => '0');
+  -- line registers: written at dot 1 of each visible line
+  gen_lregs : if EXT_PORT generate
+    type lregs_t is array (0 to 255) of std_logic_vector(143 downto 0);
+    signal lregs : lregs_t := (others => (others => '0'));
+    signal lr_d  : std_logic_vector(143 downto 0);
+  begin
+    gen_d : for i in 0 to 15 generate
+      lr_d(8 * i + 7 downto 8 * i) <= palette(i);
+    end generate;
+    lr_d(135 downto 128) <= mode_reg;
+    lr_d(143 downto 136) <= scroll;
+
+    lregs_wr : process (clk)
+    begin
+      if rising_edge(clk) then
+        if ce_pix = '1' and hcnt = 1 and vcnt < V_ACTIVE then
+          lregs(to_integer(vcnt(7 downto 0))) <= lr_d;
+        end if;
+      end if;
+    end process;
+
+    lregs_rd : process (ext_clk)
+    begin
+      if rising_edge(ext_clk) then
+        ext_regs <= lregs(to_integer(unsigned(ext_line)));
+      end if;
+    end process;
   end generate;
 
-  gen_pal_out : for i in 0 to 15 generate
-    pal_out(8 * i + 7 downto 8 * i) <= palette(i);
+  gen_no_ext : if not EXT_PORT generate
+    ext_q    <= (others => '0');
+    ext_regs <= (others => '0');
   end generate;
-  mode_out <= mode_reg;
 
   cpu_dout <= cpu_q_lo when cpu_a0_d = '0' else cpu_q_hi;  -- A0=0 -> low byte (confirmed by MAME)
 
@@ -342,10 +373,15 @@ begin
           hs1 <= '1';
         end if;
 
-        if vcnt >= V_SYNC_START and vcnt < V_SYNC_START + V_SYNC_LEN then
-          vs1 <= '0';
-        else
-          vs1 <= '1';
+        -- VSYNC changes at the start of the line's blanking (dot 1024), as
+        -- in the MiSTer core, whose position the Darklite demos were tested
+        -- with (they count lines from VSYNC through the printer port)
+        if hcnt = H_WORDS_ACTIVE * 16 then
+          if vcnt >= V_SYNC_START and vcnt < V_SYNC_START + V_SYNC_LEN then
+            vs1 <= '0';
+          else
+            vs1 <= '1';
+          end if;
         end if;
 
         -- Output stage: palette lookup

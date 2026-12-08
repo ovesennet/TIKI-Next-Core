@@ -41,9 +41,8 @@ entity ks3_tiki_system is
     ext_clk    : in    std_logic;
     ext_addr   : in    std_logic_vector(13 downto 0);
     ext_q      : out   std_logic_vector(15 downto 0);
-    pal_out    : out   std_logic_vector(127 downto 0);
-    mode_out   : out   std_logic_vector(7 downto 0);
-    scroll_out : out   std_logic_vector(7 downto 0);
+    ext_line   : in    std_logic_vector(7 downto 0);
+    ext_regs   : out   std_logic_vector(143 downto 0);
     audio      : out   unsigned(9 downto 0);         -- AY, 0-765
     drive_snd  : out   signed(15 downto 0);          -- floppy drive sounds
 
@@ -113,6 +112,7 @@ architecture rtl of ks3_tiki_system is
   -- floppy drive sounds (samples in SRAM, read through port 0 after the
   -- ROM is loaded)
   signal fd_step, fd_motor, fd_loaded, snd_drive : std_logic;
+  signal pr_sync : std_logic;
   signal ds_req, ds_ack, ds_rst : std_logic;
   signal ds_addr   : std_logic_vector(21 downto 0);
   signal p0_req    : std_logic;
@@ -210,6 +210,7 @@ begin
     generic map (EXT_VIDEO => true)
     port map (
       clk         => clk,
+      pr_sync     => pr_sync,
       reset       => tiki_rst,
       ce_pix      => '1',
       ce_cpu      => ce_cpu,
@@ -224,9 +225,8 @@ begin
       ext_clk     => ext_clk,
       ext_addr    => ext_addr,
       ext_q       => ext_q,
-      pal_out     => pal_out,
-      mode_out    => mode_out,
-      scroll_out  => scroll_out,
+      ext_line    => ext_line,
+      ext_regs    => ext_regs,
       audio       => audio,
       fd_size0    => size_a,
       fd_size1    => size_b,
@@ -282,6 +282,7 @@ begin
       hd_buf_wr => hd_buf_wr, hd_buf_din => hd_buf_din, hd_buf_q => hd_buf_q,
       tiki_pause => pause, tiki_reset => hold, keys_block => keys_block,
       snd_drive => snd_drive,
+      pr_sync   => pr_sync,
       keys => keys, menu_btn => menu_btn, help_btn => help_btn,
       osd_we => osd_we, osd_addr => osd_addr, osd_data => osd_data, osd_show => osd_show,
       dbg_wr => dbg_wr, dbg_char => dbg_char);

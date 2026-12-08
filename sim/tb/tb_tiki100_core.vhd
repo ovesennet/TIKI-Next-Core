@@ -38,12 +38,15 @@ entity tb_tiki100_core is
     KEY_MS      : natural := 100;
     -- Disk image for drive 0 ("" = no disk) and FDC command trace
     DISK0       : string  := "";
-    TRACE_FDC   : boolean := true
+    TRACE_FDC   : boolean := true;
+    -- Printer port sync cable (VSYNC/HSYNC on PIO port A)
+    PR_SYNC     : boolean := false
   );
 end entity;
 
 architecture sim of tb_tiki100_core is
   signal keys : std_logic_vector(95 downto 0) := (others => '0');
+  signal pr_sync_s : std_logic;
 
   constant CLK_PERIOD : time := 50 ns;   -- 20 MHz system clock
 
@@ -100,8 +103,11 @@ begin
     end if;
   end process;
 
+  pr_sync_s <= '1' when PR_SYNC else '0';
+
   dut : entity work.tiki100_core
     port map (
+      pr_sync     => pr_sync_s,
       clk         => clk,
       reset       => reset,
       ce_pix      => '1',

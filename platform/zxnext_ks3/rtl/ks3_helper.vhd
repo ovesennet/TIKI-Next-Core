@@ -49,7 +49,9 @@
 --   74     hard disk buffer byte at the index (r/w), index + 1 (for INIR,
 --          OTIR)
 --   75     bits 1-0: hard disk 0/1 has an image (r/w)
---   41     bit 0 = floppy drive sounds on (r/w, 1 after reset)
+--   41     bit 0 = floppy drive sounds on, bit 1 = printer port sync
+--          (VSYNC/HSYNC on PIO port A, for the Darklite demos) (r/w, both
+--          1 after reset)
 --   40     bit 0 = pause the Tiki, bit 1 = hold the Tiki in reset, bit 2 =
 --          the Tiki sees no keys (r/w);
 --          0 after reset, so the Tiki runs even without the helper program
@@ -63,7 +65,8 @@ use ieee.numeric_std.all;
 
 entity ks3_helper is
   generic (
-    HW_VERSION : natural := 3;           -- 2: hard disk ports 70-75, 3: port 41
+    HW_VERSION : natural := 4;           -- 2: hard disk ports 70-75, 3: port 41,
+                                         -- 4: port 41 bit 1
     PROG_BASE  : natural := 16#004000#;
     BASE_A     : natural := 16#100000#;
     BASE_B     : natural := 16#200000#
@@ -113,6 +116,7 @@ entity ks3_helper is
     tiki_reset : out std_logic;
     keys_block : out std_logic;                 -- the Tiki sees no keys
     snd_drive  : out std_logic;                 -- floppy drive sounds on
+    pr_sync    : out std_logic;                 -- printer port sync on
 
     -- menu: keys, button and the on-screen text window
     keys       : in  std_logic_vector(95 downto 0);
@@ -198,6 +202,7 @@ architecture rtl of ks3_helper is
   signal key_col   : std_logic_vector(7 downto 0);
   signal hd_mnt    : std_logic_vector(1 downto 0) := "00";
   signal snd_on    : std_logic := '1';
+  signal psync_on  : std_logic := '1';
   signal rd_port   : std_logic_vector(7 downto 0) := (others => '0');
   signal wr_once   : std_logic;
 begin
@@ -282,7 +287,7 @@ begin
     std_logic_vector(ms(7 downto 0))     when x"30",
     ms_hi                                when x"31",
     "00000" & ctrl                       when x"40",
-    "0000000" & snd_on                   when x"41",
+    "000000" & psync_on & snd_on         when x"41",
     "00000" & hd_drive & hd_req_wr & hd_req_rd when x"70",
     hd_block(7 downto 0)                 when x"71",
     "000" & hd_block(12 downto 8)        when x"72",
@@ -336,6 +341,7 @@ begin
         ctrl    <= "000";
         hd_mnt  <= "00";
         snd_on  <= '1';
+        psync_on <= '1';
         t_addr  <= (others => '0');
         show_r  <= '0';
       else
@@ -372,7 +378,7 @@ begin
             when x"17" => wp(1) <= dout(0);
             when x"40" => ctrl <= dout(2 downto 0);
             when x"75" => hd_mnt <= dout(1 downto 0);
-            when x"41" => snd_on <= dout(0);
+            when x"41" => snd_on <= dout(0); psync_on <= dout(1);
             when x"50" => t_addr(7 downto 0) <= unsigned(dout);
             when x"51" => t_addr(10 downto 8) <= unsigned(dout(2 downto 0));
             when x"52" => t_addr <= t_addr + 1;
@@ -478,6 +484,7 @@ begin
   tiki_reset <= ctrl(1);
   keys_block <= ctrl(2);
   snd_drive  <= snd_on;
+  pr_sync    <= psync_on;
 
   -- keys and menu button, synchronised
   process (clk)

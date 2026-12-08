@@ -51,6 +51,7 @@ $sources = @(
     'rtl/tiki/tiki_memdec.vhd',
     'rtl/tiki/tiki_video.vhd',
     'rtl/common/z80_ctc.vhd',
+    'rtl/common/z80_pio.vhd',
     'rtl/common/ay8912.vhd',
     'rtl/common/spi_master.vhd',
     'rtl/common/drive_sound.vhd',

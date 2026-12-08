@@ -10,8 +10,9 @@
  *
  * Settings: machines/tiki100/TIKI100.CFG on the card the Next started the
  * core from (the one with machines/tiki100/core.cfg; else card 0), lines "A=<path>" and "B=<path>", and "HD0=<path>" and
- * "HD1=<path>" for the hard disks (hd.c), and "SND=1" / "SND=0" for the floppy
- * drive sounds (on when missing). Read at start-up, written when an
+ * "HD1=<path>" for the hard disks (hd.c), "SND=1" / "SND=0" for the floppy
+ * drive sounds and "SYNC=1" / "SYNC=0" for the printer port sync cable
+ * (both on when missing). Read at start-up, written when an
  * image is changed. Without settings: TIKI100/A.DSK and B.DSK.
  * Paths are always "<card>:/folder/file" (0: = card 0, 1: = card 1).
  */
@@ -30,11 +31,13 @@ uint8_t  dro[2];
 uint8_t  card_ok[2];
 uint8_t  cfg_card;
 uint8_t  snd_drive = 1;
+uint8_t  pr_sync = 1;
 
-void snd_set(uint8_t on)
+void cfg_set(uint8_t snd, uint8_t sync)
 {
-    snd_drive = on;
-    SND_CTRL = on;
+    snd_drive = snd;
+    pr_sync = sync;
+    CFG_CTRL = (sync ? 2 : 0) | (snd ? 1 : 0);
 }
 
 static FATFS fs[2];
@@ -226,7 +229,10 @@ static uint8_t settings_load(void)
                        line[3] == '=' && line[4]) {
                 hd_insert(line[2] - '0', line + 4);
             } else if (line[0] == 'S' && line[1] == 'N' && line[2] == 'D' && line[3] == '=') {
-                snd_set(line[4] != '0');
+                cfg_set(line[4] != '0', pr_sync);
+            } else if (line[0] == 'S' && line[1] == 'Y' && line[2] == 'N' && line[3] == 'C' &&
+                       line[4] == '=') {
+                cfg_set(snd_drive, line[5] != '0');
             }
         }
         return 1;
@@ -270,6 +276,7 @@ uint8_t settings_save(void)
         strcat(cfg_buf, "\n");
     }
     strcat(cfg_buf, snd_drive ? "SND=1\n" : "SND=0\n");
+    strcat(cfg_buf, pr_sync ? "SYNC=1\n" : "SYNC=0\n");
     /* the settings card first, then the other one */
     for (d = 0; d < 2; d++) {
         uint8_t card = d ? 1 - cfg_card : cfg_card;
@@ -305,7 +312,7 @@ void disk_start(void)
     }
     /* the settings card: the one the Next started the core from (it has
        machines/tiki100/core.cfg), else card 0 if it is there */
-    snd_set(1);
+    cfg_set(1, 1);
     cfg_card = card_ok[0] ? 0 : 1;
     for (card = 0; card < 2; card++) {
         FIL f;

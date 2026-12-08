@@ -55,9 +55,9 @@ The next step is a minimal FDC so the monitor can report "no disk" and show the 
 ./sim/run_tb_video_hd.ps1
 ```
 
-Self-checking. `tiki_video` (20 MHz, with the external read port) holds graphics RAM and the registers, and `tiki_video_hd` draws from it on its own pixel clock. Generic `FMT` picks 1440 × 576 (54 MHz, the KS3 setting) or 1280 × 720 (74.25 MHz). Same palette and RAM contents as `tb_tiki_video`. Whole output frames are captured in modes 11, 01, 10, 11 with scroll = 37, and 00, and every pixel is compared with the MAME-based reference model (Tiki line = floor((y − Y0) × 256 / `PIC_LINES`), centred, black border). The script runs three set-ups, approx. 4–6 minutes each: 1440 × 576 with `PIC_LINES` = 512, the same with `FRAME = true` (the outermost picture pixels must be white), and 1280 × 720 with `PIC_LINES` = 720. It writes `sim/out/tiki<fmt>_<lines>[_frame]_16c.png`.
+Self-checking. `tiki_video` (20 MHz, with the external read port) holds graphics RAM and the registers, and `tiki_video_hd` draws from it on its own pixel clock. Generic `FMT` picks 1440 × 576 (54 MHz, the KS3 setting) or 1280 × 720 (74.25 MHz). Same palette and RAM contents as `tb_tiki_video`. Whole output frames are captured in modes 11, 01, 10, 11 with scroll = 37, 00, and raster bars (8 December 2026: mode 11 with the colour register written at every Tiki line's HSYNC, so palette entry 0 has a different colour on each line; this checks the line registers), and every pixel is compared with the MAME-based reference model (Tiki line = floor((y − Y0) × 256 / `PIC_LINES`), centred, black border). The script runs three set-ups, approx. 4–6 minutes each: 1440 × 576 with `PIC_LINES` = 512, the same with `FRAME = true` (the outermost picture pixels must be white), and 1280 × 720 with `PIC_LINES` = 720. It writes `sim/out/tiki<fmt>_<lines>[_frame]_16c.png`.
 
-**Result (5 December 2026):** 0 errors in all five frames in all three set-ups (1440 × 576 / 512 lines, the same with the outline, 1280 × 720 / 720 lines); earlier also 1280 × 720 / 512 lines. **The testbench itself has been tested:** removing the TEST bit gives 49,152 errors in 2-colour mode and 32,768 in 4-colour mode (twice the `tb_tiki_video` numbers, since every line is shown twice).
+**Result (8 December 2026):** 0 errors in all six frames, raster bars included, in all three set-ups. **Result (5 December 2026):** 0 errors in all five frames in all three set-ups (1440 × 576 / 512 lines, the same with the outline, 1280 × 720 / 720 lines); earlier also 1280 × 720 / 512 lines. **The testbench itself has been tested:** removing the TEST bit gives 49,152 errors in 2-colour mode and 32,768 in 4-colour mode (twice the `tb_tiki_video` numbers, since every line is shown twice).
 
 ## `tb_z80_ctc` – the CTC
 
@@ -68,6 +68,26 @@ Self-checking. `tiki_video` (20 MHz, with the external read port) holds graphics
 Self-checking, takes a few seconds. Wired as in the Tiki (TRG0/TRG1 every CTC clock, TRG2 = ZC0, TRG3 = ZC2). 20 checks: timer period with prescaler 16 and 256, reading the counter, counter mode chained from channel 0, interrupt vectors, an interrupt held back while its channel is in service and released by RETI, channel 0 before channel 2, disabling interrupts, software reset, timer start on a trigger.
 
 **Result (6 December 2026):** all 20 checks pass.
+
+## `tb_z80_pio` – the PIO
+
+```powershell
+./sim/run_tb_pio.ps1
+```
+
+Self-checking, a few seconds. Checks: input mode after reset, mode 0 (read gives the output register), mode 3 (I/O register, mixed read); the line interrupt as "The Hollow" sets it up (vector, control word 97, mask FD): no interrupt when the mask is written while the bit is already low, none when an unmonitored bit changes or on the rising edge, one on the falling edge; acknowledge (vector, `ack_mine`), in service until RETI, an edge during service is dropped; `up_req` leaves the acknowledge to the device above; RETI and requests blocked while `iei` is low; AND / active high on port B; the enable word.
+
+**Result (8 December 2026):** all checks pass.
+
+## `run_tb_raster.ps1` – printer port sync, end to end
+
+```powershell
+./sim/run_tb_raster.ps1
+```
+
+Assembles `sim/progs/raster_rom.asm` (needs z88dk), a test ROM with the line interrupt of `software/raster`: PIO port A in bit mode on HSYNC, colour register = line counter + phase on every line, counter held at 0 during VSYNC. Runs it in `tb_tiki100_core` with `PR_SYNC = true` for 200 ms and checks the pictures with `tools/check_raster.py`: every line one colour, each one step from the line above. This covers the sync signals, the PIO, the daisy chain with the CTC, the mode 2 vector and the per-line palette write.
+
+**Result (8 December 2026):** passes; the bands move by one colour per frame.
 
 ## `tb_ay8912` – the sound chip
 

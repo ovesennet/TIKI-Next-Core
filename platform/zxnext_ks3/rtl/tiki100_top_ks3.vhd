@@ -169,9 +169,8 @@ architecture rtl of tiki100_top_ks3 is
   signal ps2_c      : std_logic_vector(1 downto 0);
   signal ps2_d      : std_logic_vector(1 downto 0);
   signal ext_q      : std_logic_vector(15 downto 0);
-  signal pal        : std_logic_vector(127 downto 0);
-  signal mode       : std_logic_vector(7 downto 0);
-  signal scroll     : std_logic_vector(7 downto 0);
+  signal line_addr  : std_logic_vector(7 downto 0);
+  signal line_regs  : std_logic_vector(143 downto 0);
   signal rgb        : std_logic_vector(7 downto 0);
   signal de, hs, vs, hs_n, vs_n : std_logic;
   signal r8, g8, b8 : std_logic_vector(7 downto 0);
@@ -274,9 +273,8 @@ begin
       ext_clk    => clk_pix,
       ext_addr   => ext_addr,
       ext_q      => ext_q,
-      pal_out    => pal,
-      mode_out   => mode,
-      scroll_out => scroll,
+      ext_line   => line_addr,
+      ext_regs   => line_regs,
       audio      => audio,
       drive_snd  => drive_snd,
       ram_addr   => ram_addr_o,
@@ -368,9 +366,8 @@ begin
       reset     => pix_rst,
       ram_addr  => ext_addr,
       ram_q     => ext_q,
-      pal_in    => pal,
-      mode_in   => mode,
-      scroll_in => scroll,
+      line_addr => line_addr,
+      line_regs => line_regs,
       rgb       => rgb,
       de        => de,
       hsync     => hs,
