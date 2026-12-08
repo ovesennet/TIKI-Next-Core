@@ -256,6 +256,7 @@ begin
     );
 
   hdmi : entity work.ks3_hdmi_out
+    generic map (H_TOTAL => H_TOTAL, PIX_HZ => 27000000, VIC => 17)
     port map (
       clk_pix  => clk_pix,
       clk_x5   => clk_x5,

@@ -83,7 +83,12 @@ entity tiki_video is
 
     -- Register state for an external renderer (clk domain)
     pal_out  : out std_logic_vector(127 downto 0);  -- entry n = bits 8n+7..8n
-    mode_out : out std_logic_vector(7 downto 0)
+    mode_out : out std_logic_vector(7 downto 0);
+
+    -- SWCLK (U101 QD on the board): bit 3 of the dot counter, 800 ns period,
+    -- high in the second half of each 16-dot word. The CPU's graphics RAM
+    -- wait states follow it (see tiki100_core).
+    swclk    : out std_logic
   );
 end entity;
 
@@ -356,5 +361,7 @@ begin
       end if;
     end if;
   end process;
+
+  swclk <= hcnt(3);
 
 end architecture;

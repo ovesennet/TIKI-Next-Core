@@ -35,6 +35,7 @@ entity tb_ks3_system is
   generic (
     ROM_FILE    : string  := "";
     HELP_FILE   : string  := "";
+    DRIVESND_FILE : string := "";             -- resource=DRIVESND.BIN,4
     CARD_IMAGE  : string  := "";
     CARD_BLOCKS : natural := 32768;          -- 16 MB
     DUMP_FILE   : string  := "";             -- card image written here at the end
@@ -186,7 +187,8 @@ begin
   end process;
 
   sram : entity work.sram_model
-    generic map (FILE0 => ROM_FILE, ADDR0 => 0, FILE1 => HELP_FILE, ADDR1 => 16#4000#)
+    generic map (FILE0 => ROM_FILE, ADDR0 => 0, FILE1 => HELP_FILE, ADDR1 => 16#4000#,
+                 FILE2 => DRIVESND_FILE, ADDR2 => 16#010000#)
     port map (addr => ram_addr, data => ram_data, cs_n => ram_cs_n, oe_n => ram_oe_n,
               we_n => ram_we_n, lb_n => ram_lb_n, ub_n => ram_ub_n);
 
@@ -271,6 +273,34 @@ begin
         end if;
       end if;
     end loop;
+  end process;
+
+  -- floppy drive sound: motor changes and steps, and the loudest sample,
+  -- reported every 500 ms
+  drive_trace : process
+    alias motor is << signal .tb_ks3_system.dut.fd_motor : std_logic >>;
+    alias stp   is << signal .tb_ks3_system.dut.fd_step : std_logic >>;
+    alias snd   is << signal .tb_ks3_system.dut.drive_snd : signed(15 downto 0) >>;
+    variable steps, peak : natural := 0;
+    variable t_next : time := 500 ms;
+    variable m : std_logic := '0';
+  begin
+    wait until rising_edge(clk);
+    if stp = '1' then steps := steps + 1; end if;
+    if abs (to_integer(snd)) > peak then peak := abs (to_integer(snd)); end if;
+    if motor /= m then
+      m := motor;
+      report "drive motor " & std_logic'image(motor) severity note;
+    end if;
+    if now >= t_next then
+      if steps > 0 or peak > 0 then
+        report "drive sound: " & integer'image(steps) & " steps, peak " &
+               integer'image(peak) severity note;
+      end if;
+      steps := 0;
+      peak  := 0;
+      t_next := t_next + 500 ms;
+    end if;
   end process;
 
   -- the helper's Tiki control and drive sizes

@@ -121,6 +121,10 @@ python tools/mkwritetest.py sim/out/wtest.dsk --expect sim/out/wtest_expect.dsk
 
 **Disk menu (6 December 2026):** `-MenuTest` presses the menu button and keys from the testbench and prints the menu's text window after every step (`>` marks a highlighted row). Script: open the menu, RETUR (browser in `0:/TIKI100`), RETUR on `..` (card root), down twice, RETUR (`Disks`), down, RETUR (`T200 test.dsk`), BRYT. Result: every screen as intended, drive A changed to the 200K image ("Loading ...", 204800 bytes), the menu closed and the Tiki resumed; `machines/tiki100/TIKI100.CFG` on the card holds `A=0:/Disks/T200 test.dsk`. `-Generics '-gMENU_DOWNS=21'` presses down that many times in the image folder (default 1). **7 December 2026:** with 25 images in `Disks` and `MENU_DOWNS=21` the list scrolls (rows from `Game 12.dsk`), only the changed rows are redrawn, and `Game 30.dsk` is chosen and loaded; a file named `Låderunner langt navn æøå.dsk` is listed and loaded under its long name (firmware version 5). `-Generics '-gHELP_TRACE_MS=100'` reports the helper's program counter (found a slow-SPI fault this way).
 
+**Restarting from a saved card:** `-CardImage <card.img>` uses that card image instead of building one, e.g. the `card_after.img` of a `-Dump` run. 7 December 2026, firmware version 7:
+1. The menu test saved `A=0:/Disks/T200 test.dsk`.
+2. A restart from the dumped card inserted that image again.
+
 **Hard disk boot (7 December 2026):**
 
 ```powershell
@@ -158,6 +162,47 @@ Self-checking, about a second. `sd_card_model.vhd` is a model of an SD card in S
 Self-checking, about 20 seconds. Image memory of 1 MB with a byte pattern that differs in every sector: drive 0 holds a 400K image, drive 1 a 90K single-density image. Time runs 10 times faster than in the Tiki. Checks: not ready (no drive, motor off), restore, seek with and without verify, seek error past the last track, step / step in / step out, index pulses, read sector on both sides, multiple sectors ending in "record not found", sector out of range, wrong density, wrong track register, side 1 of a one-sided disk, read address (with CRC; the sector register gets the track number), write sector and read it back, write protect, force interrupt (busy and idle), separate head positions per drive, single-density 128-byte sectors, and write track (format) filling a track.
 
 **Result (6 December 2026):** all checks pass. **The testbench itself has been tested:** ignoring the side bit, a side-major image layout, no density check, no write protect and a multi-sector read that does not advance are each caught.
+
+## `tb_drive_sound` – floppy drive sounds
+
+```powershell
+./sim/run_tb_drive_sound.ps1
+```
+
+Self-checking. A memory model holds a sound file in the `DRIVESND.BIN` layout, with the real sample lengths. The values tell the samples apart: spindle samples hold id × 1000 + position, head samples (id − 4) × 6000. So the output shows which spindle and head samples play. It checks:
+
+- the header is read;
+- motor on with a disk: silence for 10 ms, then "start loaded", then "run loaded" looping; motor off: "end", then silence;
+- the same without a disk, with the empty samples;
+- a single step gives the step sample;
+- steps 6, 12 and 20 ms apart give the matching seek sample, which goes on until 2 × the interval (at least 20 ms) after the last step, then the step sample plays on from 10 ms in;
+- steps 60 ms apart stay single steps;
+- with the sound turned off, there is silence.
+
+**Result (7 December 2026):** all checks pass.
+
+The system testbench loads `DRIVESND.BIN` into the SRAM model as the Next does. Every 500 ms it reports the drive motor changes, the number of head steps and the loudest drive-sound sample.
+
+## `tb_hdmi_tx` – HDMI with audio
+
+```powershell
+./sim/run_tb_hdmi.ps1
+```
+
+Self-checking, a few seconds. A small video timing (200 × 60 clocks, 100 × 40 active, 8 frames) and a 5 MHz "pixel clock", so about 1.9 audio samples per line. The testbench decodes the symbols as a sink would:
+
+- every active pixel decodes to the input pixel;
+- each active line is preceded by the 8-pixel video preamble and the 2-pixel guard band;
+- outside islands, blanking pixels are control symbols carrying the syncs;
+- each data island has its preamble, guard bands and two 32-pixel packets;
+- the BCH parity of every header and subpacket is right, and the InfoFrame checksums add up;
+- the ACR packet has N = 12288, CTS = 10000;
+- the AVI and audio InfoFrames come once per frame;
+- the audio samples arrive in order, at 48 kHz.
+
+**Result (7 December 2026):** all checks pass. On the way the testbench caught a video guard band one pixel short and InfoFrames sent twice per frame.
+
+**Wait states in the core boot:** `./sim/run_tb_core.ps1 -Generics '-gTRACE_WAITS=true'` reports, per `TRACE_MS`, how many wait states each machine cycle had, split into opcode fetches (M), graphics RAM accesses (V) and the rest (O). With the monitor booting (7 December 2026), every fetch had exactly 1 wait state, and every graphics RAM access had 2–5 (mostly 3–5).
 
 ## `tb_tiki_hdc` – the hard disk controller
 

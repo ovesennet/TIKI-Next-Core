@@ -11,7 +11,7 @@ build.ps1      Builds build/TIKIHELP.BIN and copies it to the SD card folder
 
 The program runs at 0000–9FFF (code, from 0080) with its data at A000 and the stack below C000; C000–FFFF is the window onto the SRAM pages (see `hw.h`). The SRAM area is loaded by the Next firmware from `machines/tiki100/TIKIHELP.BIN` (`resource=TIKIHELP.BIN,1` in `core.cfg`). `main.c` checks the hardware version (port FE) against its own.
 
-**What it does now (version 6):**
+**What it does now (version 8):**
 
 - Mounts both SD cards (FatFs volumes `0:` and `1:`), then inserts the images named in `machines/tiki100/TIKI100.CFG` (else `TIKI100/A.DSK` and `B.DSK`) while the Tiki is held in reset, then starts the Tiki. A file that can not be opened for writing (read-only) is mounted write-protected.
 - **Key help page** (version 4): opened with the NMI side button or F11 (also from the menu); the Tiki's own keys on the Next and PS/2 keyboards. Any key or button closes it.
@@ -26,6 +26,15 @@ The program runs at 0000–9FFF (code, from 0080) with its data at A000 and the 
   - Settings lines: `HD0=` and `HD1=`.
   - Menu entries: choose, eject and write protect for hard disks 0 and 1. The browser lists `.dsk` and `.hdd` files of 8 MB.
   - Needs hardware version 2.
+- **Settings page** (version 8): "Settings" in the disk menu.
+  - It has one setting so far: **Floppy drive sounds** on/off (port 41). It is saved as `SND=1` / `SND=0` in the settings file.
+  - Default on: a settings file without the line, or no file, means on.
+  - Needs hardware version 3.
+- **Settings file** (version 7): `machines/tiki100/TIKI100.CFG`.
+  - It lives on the card the Next started the core from, found by its `machines/tiki100/core.cfg`; else on card 0.
+  - Loading looks on that card first, then the other one.
+  - Saving writes to that card. If that fails, it tries the other card. If both fail, the menu shows "Settings not saved (error nn)", with the FatFs error number.
+  - Until version 6, a failed save went unnoticed. The file then went to card 0, even when card 0 was a second card without the `machines/tiki100` folder.
 - **Writing back:** every byte the Tiki's floppy controller writes marks its 512-byte block in the dirty bitmap (hardware). When the FDC has written nothing for 1 second, the helper copies the marked blocks from the SRAM into the image file (`f_lseek` + `f_write` straight from the SRAM window) and calls `f_sync`. A block the Tiki writes again meanwhile is marked again and copied in the next round.
 
 Source files: `main.c` (start-up, write-back loop, menu button, hard disk requests), `disk.c` (images, write-back, settings), `hd.c` (hard disk images), `menu.c`, `osd.c`, `keys.c`, `sd.c`, `diskio.c`.

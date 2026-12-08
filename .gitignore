@@ -30,3 +30,6 @@ firmware/build/
 platform/zxnext_ks3/sdcard/machines/tikitest/
 # ...and the helper firmware copied there by firmware/build.ps1
 platform/*/sdcard/**/TIKIHELP.BIN
+
+# Build output of the Tiki-100 test programs
+software/*/build/

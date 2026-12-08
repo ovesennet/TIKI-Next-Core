@@ -4,6 +4,8 @@
 # Builds the firmware and an SD card image first.
 # Usage: ./sim/run_tb_system.ps1 -DiskA <a.dsk> [-DiskB <b.dsk>] [-RunMs 3000]
 #        [-SnapFrames 50] [-Extra 'PATH=HOSTFILE', ...] [-Dump] [-MenuTest]
+#        [-CardImage <card.img>]   (use this card image instead of building one,
+#                              e.g. a card_after.img from an earlier run)
 # Output in sim/out: sys_<n>.ppm/.png, card.img (and card_after.img with -Dump).
 # Uses NVC (see run_tb_core.ps1 for how it is found).
 param(
@@ -14,7 +16,8 @@ param(
     [string[]]$Extra = @(),
     [switch]$Dump,
     [switch]$MenuTest,
-    [string[]]$Generics = @()
+    [string[]]$Generics = @(),
+    [string]$CardImage = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -31,8 +34,12 @@ if ($DiskA) { $files += "TIKI100/A.DSK=$((Resolve-Path $DiskA).Path)" }
 if ($DiskB) { $files += "TIKI100/B.DSK=$((Resolve-Path $DiskB).Path)" }
 $files += $Extra
 $card = Join-Path $out 'card.img'
-python (Join-Path $root 'tools/mkfatimg.py') $card @files
-if ($LASTEXITCODE) { throw 'mkfatimg failed' }
+if ($CardImage) {
+    Copy-Item (Resolve-Path $CardImage).Path $card -Force
+} else {
+    python (Join-Path $root 'tools/mkfatimg.py') $card @files
+    if ($LASTEXITCODE) { throw 'mkfatimg failed' }
+}
 
 $sources = @(
     'rtl/third_party/t80/T80_Pack.vhd',
@@ -46,6 +53,7 @@ $sources = @(
     'rtl/common/z80_ctc.vhd',
     'rtl/common/ay8912.vhd',
     'rtl/common/spi_master.vhd',
+    'rtl/common/drive_sound.vhd',
     'rtl/tiki/tiki_fdc.vhd',
     'rtl/tiki/tiki_hdc.vhd',
     'rtl/tiki/tiki100_core.vhd',
@@ -67,7 +75,8 @@ if (-not (Test-Path $nvc)) { throw 'NVC not found. Set $env:NVC to nvc.exe.' }
 
 $g = @("-gRUN_MS=$RunMs", "-gSNAP_FRAMES=$SnapFrames",
        "-gROM_FILE=$(Join-Path $root 'roms/tikirom-2.03w.u10')",
-       "-gHELP_FILE=$help", "-gCARD_IMAGE=$card")
+       "-gHELP_FILE=$help", "-gCARD_IMAGE=$card",
+       "-gDRIVESND_FILE=$(Join-Path $root 'platform/zxnext_ks3/sdcard/machines/tiki100/DRIVESND.BIN')")
 if ($Dump) { $g += "-gDUMP_FILE=$(Join-Path $out 'card_after.img')" }
 if ($MenuTest) { $g += '-gMENU_TEST=true' }
 $g += $Generics

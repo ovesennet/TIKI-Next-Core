@@ -22,6 +22,7 @@ use ieee.numeric_std.all;
 entity ks3_tiki_system is
   generic (
     ROM_PAGE : natural := 0;
+    DRIVESND_PAGE : natural := 4;          -- resource=DRIVESND.BIN,4 (SRAM 010000)
     BASE_A   : natural := 16#100000#;
     BASE_B   : natural := 16#200000#
   );
@@ -44,6 +45,7 @@ entity ks3_tiki_system is
     mode_out   : out   std_logic_vector(7 downto 0);
     scroll_out : out   std_logic_vector(7 downto 0);
     audio      : out   unsigned(9 downto 0);         -- AY, 0-765
+    drive_snd  : out   signed(15 downto 0);          -- floppy drive sounds
 
     -- SRAM
     ram_addr   : out   std_logic_vector(20 downto 0);
@@ -108,6 +110,14 @@ architecture rtl of ks3_tiki_system is
   signal keys_block : std_logic;
   signal tiki_keys : std_logic_vector(12*8-1 downto 0);
 
+  -- floppy drive sounds (samples in SRAM, read through port 0 after the
+  -- ROM is loaded)
+  signal fd_step, fd_motor, fd_loaded, snd_drive : std_logic;
+  signal ds_req, ds_ack, ds_rst : std_logic;
+  signal ds_addr   : std_logic_vector(21 downto 0);
+  signal p0_req    : std_logic;
+  signal p0_addr   : std_logic_vector(21 downto 0);
+
   -- hard disk card <-> helper
   signal hd_mounted : std_logic_vector(1 downto 0);
   signal hd_req_rd, hd_req_wr, hd_drive : std_logic;
@@ -150,8 +160,8 @@ begin
   sram : entity work.ks3_sram
     port map (
       clk => clk, reset => reset,
-      p0_req => load_req,
-      p0_addr => std_logic_vector(to_unsigned(ROM_PAGE * 16384, 22) + resize(load_idx, 22)),
+      p0_req => p0_req,
+      p0_addr => p0_addr,
       p0_ack => load_ack,
       p1_req => h_req, p1_we => h_we, p1_addr => h_addr, p1_wdata => h_wdata, p1_ack => h_ack,
       p2_req => f_rd or f_wr, p2_we => f_wr, p2_addr => f_addr, p2_wdata => f_wdata,
@@ -162,6 +172,21 @@ begin
       ram_ub_n => ram_ub_n);
 
   f_wr_done <= f_ack and f_wr;
+
+  -- port 0: the ROM loader, then the drive sounds
+  p0_req  <= load_req when load_done = '0' else ds_req;
+  p0_addr <= std_logic_vector(to_unsigned(ROM_PAGE * 16384, 22) + resize(load_idx, 22))
+             when load_done = '0' else ds_addr;
+  ds_ack  <= load_ack and load_done;
+  ds_rst  <= reset or not load_done;
+
+  drive : entity work.drive_sound
+    generic map (CLK_HZ => 20000000, BASE => DRIVESND_PAGE * 16384)
+    port map (
+      clk => clk, reset => ds_rst, enable => snd_drive,
+      motor => fd_motor, loaded => fd_loaded, step => fd_step,
+      mem_req => ds_req, mem_addr => ds_addr, mem_ack => ds_ack, mem_data => rdata,
+      sample => drive_snd);
 
   ---------------------------------------------------------------------------
   -- The Tiki-100: 4 MHz (every 5th clock), stopped while paused
@@ -215,6 +240,9 @@ begin
       fd_mem_din  => rdata,
       fd_mem_ack  => f_ack,
       fd_busy     => fd_busy,
+      fd_step     => fd_step,
+      fd_motor    => fd_motor,
+      fd_loaded   => fd_loaded,
       hd_mounted   => hd_mounted,
       hd_req_rd    => hd_req_rd,
       hd_req_wr    => hd_req_wr,
@@ -253,6 +281,7 @@ begin
       hd_done_err => hd_done_err, hd_buf_rst => hd_buf_rst, hd_buf_rd => hd_buf_rd,
       hd_buf_wr => hd_buf_wr, hd_buf_din => hd_buf_din, hd_buf_q => hd_buf_q,
       tiki_pause => pause, tiki_reset => hold, keys_block => keys_block,
+      snd_drive => snd_drive,
       keys => keys, menu_btn => menu_btn, help_btn => help_btn,
       osd_we => osd_we, osd_addr => osd_addr, osd_data => osd_data, osd_show => osd_show,
       dbg_wr => dbg_wr, dbg_char => dbg_char);

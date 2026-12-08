@@ -34,7 +34,14 @@ Conventions:
 - **Floppy:** `tiki_fdc` at I/O 10–13, drive select / density / motor from the system register. The core's `fd_*` ports carry the image sizes and start addresses and the byte port to the image memory; `fd_size* = 0` means no disk.
 - **Sound:** `ay8912` at I/O 16 (address) and 17 (data), clocked at 2 MHz as in MAME (8 MHz / 4); port A (register 14) is the vertical scroll. The core's `audio` output is the sum of the three channels (0–765). The monitor sets register 7 to FF (all sound off, port A output) and the scroll to 0 at start-up.
 - **Hard disk:** `tiki_hdc` at I/O 20–27. The core's `hd_*` ports say which drives have an image and carry the sector requests and the buffer port to the host.
-- **Not implemented yet:** DART, PIO, the M1 wait state and the graphics access wait states.
+- **Wait states** (7 December 2026), modelled gate by gate from schematic sheets 1 and 4:
+  - U39 gives every M1 cycle one wait state.
+  - U127 holds VIWT on a graphics RAM access until the CPU's turn in SWCLK's 800 ns period has passed: 2–5 wait states.
+  - SWCLK is bit 3 of `tiki_video`'s dot counter.
+  - The T80 checks WAIT_n at the clock enable that ends T2, but a real Z80 samples WAIT half a clock earlier, at the falling edge. So the core samples the WAIT level two system clocks after `ce_cpu` and passes that on.
+  - The `waits` port (default 1) turns them off.
+  - `sim/run_tb_core.ps1 -Generics '-gTRACE_WAITS=true'` counts wait states per machine cycle.
+- **Not implemented yet:** DART, PIO.
 
 ### `tiki_video`
 

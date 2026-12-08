@@ -31,6 +31,7 @@ entity tb_tiki100_core is
     SNAP_FRAMES : natural := 10;      -- 10 frames = 200 ms
     TRACE_MS    : natural := 20;
     TRACE_IO    : boolean := false;  -- report every I/O write
+    TRACE_WAITS : boolean := false;  -- wait states per machine cycle, per TRACE_MS
     -- Press one Tiki key (col*8 + bit, 127 = none) from KEY_AT_MS for KEY_MS
     KEY         : natural := 127;
     KEY_AT_MS   : natural := 0;
@@ -207,6 +208,59 @@ begin
       wait until rising_edge(io_wr);
       wait for 1 ns;
       report "OUT (" & hex(cpu_a(7 downto 0)) & "), " & hex(cpu_do) severity note;
+    end loop;
+  end process;
+
+  -- Wait states (generic TRACE_WAITS): for every machine cycle, the number
+  -- of wait states the T80 took in it, counted per kind (opcode fetch,
+  -- other graphics RAM access, anything else) and reported per TRACE_MS as
+  -- "kind: waits x cycles, ...".
+  wait_trace : process
+    alias tstate is << signal .tb_tiki100_core.dut.cpu.u0.TState : unsigned(2 downto 0) >>;
+    alias wait_n is << signal .tb_tiki100_core.dut.wait_n : std_logic >>;
+    alias m1_n   is << signal .tb_tiki100_core.dut.m1_n : std_logic >>;
+    alias vir    is << signal .tb_tiki100_core.dut.vir_acc : std_logic >>;
+    type hist_t is array (0 to 2, 0 to 15) of natural;
+    variable h : hist_t;
+    variable n, k : natural := 0;
+    variable t_next : time;
+    variable l : line;
+    constant KIND : string(1 to 3) := "MVO";
+  begin
+    if not TRACE_WAITS then
+      wait;
+    end if;
+    wait until reset = '0';
+    h := (others => (others => 0));
+    t_next := now + TRACE_MS * 1 ms;
+    loop
+      wait until rising_edge(clk) and ce_cpu = '1';
+      if tstate = "010" then
+        if wait_n = '0' then
+          n := n + 1;
+        else
+          if vir = '1' then k := 1;          -- graphics RAM (also a fetch from it)
+          elsif m1_n = '0' then k := 0;
+          else k := 2;
+          end if;
+          h(k, minimum(n, 15)) := h(k, minimum(n, 15)) + 1;
+          n := 0;
+        end if;
+      end if;
+      if now >= t_next then
+        for kk in 0 to 2 loop
+          write(l, string'(" ") & KIND(kk + 1) & ":");
+          for w in 0 to 15 loop
+            if h(kk, w) > 0 then
+              write(l, " " & integer'image(w) & "w x" & integer'image(h(kk, w)));
+            end if;
+          end loop;
+        end loop;
+        report "waits (M = fetch, V = graphics RAM, O = other):" & l.all severity note;
+        deallocate(l);
+        h := (others => (others => 0));
+        t_next := t_next + TRACE_MS * 1 ms;
+      end if;
     end loop;
   end process;
 

@@ -8,7 +8,7 @@
 
 #include <stdint.h>
 
-#define HW_VERSION_EXPECTED 2
+#define HW_VERSION_EXPECTED 3
 
 __sfr __at 0x00 SPI_DATA;     /* write: send a byte; read: last byte received */
 __sfr __at 0x01 SPI_CTRL;     /* read: bit 0 busy; write: chip selects (bit 0 card 0, bit 1 card 1) */
@@ -29,6 +29,7 @@ __sfr __at 0x21 DIRTY_HI;
 __sfr __at 0x22 DIRTY_DATA;   /* read and clear, index + 1 */
 __sfr __at 0x30 MS_LO;        /* millisecond timer; read LO first */
 __sfr __at 0x31 MS_HI;
+__sfr __at 0x41 SND_CTRL;     /* bit 0: floppy drive sounds on */
 __sfr __at 0x40 TIKI_CTRL;    /* bit 0 pause, bit 1 hold in reset, bit 2 no keys to the Tiki */
 __sfr __at 0x50 OSD_ADDR_LO;  /* text address: row * 64 + column */
 __sfr __at 0x51 OSD_ADDR_HI;

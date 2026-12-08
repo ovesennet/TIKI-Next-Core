@@ -4,8 +4,9 @@
  * menu.c - the on-screen disk menu.
  *
  * Main screen: floppy drives A and B and hard disks 0 and 1 with their
- * images, and a list of actions (choose an image, eject, write protect, reset
- * the Tiki, close). The file browser lists the cards, folders and image
+ * images, and a list of actions (choose an image, eject, write protect,
+ * settings, reset the Tiki, close). The settings page has floppy drive
+ * sounds on/off (saved in the settings file). The file browser lists the cards, folders and image
  * files: for a floppy drive .dsk files of the five floppy sizes, for a hard
  * disk .dsk and .hdd files of 8 MB.
  * Keys: cursor up/down and SIDEOPP/SIDENED to move, RETUR to choose, BRYT to
@@ -70,6 +71,18 @@ static const char *path_tail(const char *p, uint8_t w)
 static void message(const char *m)
 {
     osd_text(OSD_ROWS - 2, 0, m, OSD_COLS, 0);
+}
+
+/* save the settings; say so in the menu if that failed */
+static void save(void)
+{
+    static char t[] = " Settings not saved (error nn)";
+    uint8_t e = settings_save();
+    if (e) {
+        t[27] = '0' + e / 10;
+        t[28] = '0' + e % 10;
+        message(t);
+    }
 }
 
 /*---------------------------------------------------------------------------
@@ -412,13 +425,60 @@ void help_open(void)
 }
 
 /*---------------------------------------------------------------------------
+ * Settings page
+ *-------------------------------------------------------------------------*/
+
+#define NCONF 2
+
+static void draw_config(uint8_t sel)
+{
+    title(" Settings");
+    strcpy(line, "Floppy drive sounds: ");
+    strcat(line, snd_drive ? "on" : "off");
+    osd_text(2, 1, line, OSD_COLS - 2, sel == 0);
+    osd_text(3, 1, "Back", OSD_COLS - 2, sel == 1);
+    help(" Up/Down: move   RETUR: change   BRYT: back");
+}
+
+/* the settings page; changes are saved when it is left */
+static void config_page(void)
+{
+    uint8_t sel = 0, k, changed = 0;
+
+    osd_clear();
+    draw_config(sel);
+    for (;;) {
+        k = key_get();
+        if (button() || k == K_BACK)
+            break;
+        if (k == K_UP && sel > 0)
+            sel--;
+        else if (k == K_DOWN && sel + 1 < NCONF)
+            sel++;
+        else if (k == K_ENTER) {
+            if (sel == 1)
+                break;
+            snd_set(!snd_drive);
+            changed = 1;
+        } else if (k == K_NONE) {
+            continue;
+        }
+        draw_config(sel);
+    }
+    osd_clear();
+    if (changed)
+        save();
+}
+
+/*---------------------------------------------------------------------------
  * Main screen
  *-------------------------------------------------------------------------*/
 
-#define NITEMS    14
+#define NITEMS    15
 #define ITEM_TOP  7
-#define I_RESET   12
-#define I_CLOSE   13
+#define I_CONFIG  12
+#define I_RESET   13
+#define I_CLOSE   14
 static const char *const items[NITEMS] = {
     "Drive A: choose an image",
     "Drive A: eject",
@@ -432,6 +492,7 @@ static const char *const items[NITEMS] = {
     "Hard disk 1: choose an image",
     "Hard disk 1: eject",
     "Hard disk 1: write protect on/off",
+    "Settings",
     "Reset the Tiki",
     "Close the menu"
 };
@@ -497,6 +558,11 @@ void menu_run(void)
             }
             if (sel == I_CLOSE)
                 break;
+            if (sel == I_CONFIG) {
+                config_page();
+                draw_main(sel);
+                continue;
+            }
             switch (sel % 3) {
             case 0:
                 if (browse(d)) {
@@ -507,7 +573,7 @@ void menu_run(void)
                         message(" Could not load the image");
                     else
                         message("");
-                    settings_save();
+                    save();
                 } else {
                     osd_clear();
                 }
@@ -517,7 +583,8 @@ void menu_run(void)
                     disk_eject(d);
                 else
                     hd_eject(d - 2);
-                settings_save();
+                message("");
+                save();
                 break;
             case 2:
                 if (d < 2)

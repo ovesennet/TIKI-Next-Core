@@ -38,8 +38,9 @@ Where MAME or the PROM disagree with the manual, it is marked ⚠ and described 
 
 ### CPU and clocks
 - Z80A at 4 MHz, divided from an 8.00 MHz crystal (X1, U21 LS393 gives 4/2/1 MHz).
-- One extra clock period on every M1 (U39) for DRAM margins.
-- CPU access to graphics RAM is synchronised with SWCLK and can be stretched by 1–2 periods (VIWT → WAIT).
+- One extra clock period on every M1 (U39, sheet 1): U39A samples M1 on the CPU clock and drives WAIT; U39B follows one clock later and presets U39A, so exactly one wait state.
+- CPU access to graphics RAM is synchronised with SWCLK (U101 QD, sheet 4: 800 ns period, the CPU's turn while it is low). U127 (two J-K flip-flops, "processor interface" on sheet 4) holds VIWT until a falling and then a rising SWCLK edge have passed during the access; VIWT clears U39A. Result: 2–5 wait states per graphics RAM access (counted in simulation, 7 December 2026). Implemented in `tiki100_core` (7 December 2026).
+- The CPU clock (8 MHz crystal X1) and the video clock (20 MHz crystal X100) are separate, so the phase between them is arbitrary.
 - Memory decoding through PROM U4 (53LS140). 64K RAM = 8 × 64K×1 DRAM.
 - ROM: U10 plus an extra 28-pin socket (U9). ⚠ The ROM images are 8 KB (2764), not 4 KB (2732A).
 
@@ -67,7 +68,7 @@ Where MAME or the PROM disagree with the manual, it is marked ⚠ and described 
 
 At start-up the monitor program copies itself to the top of RAM (F000 and up) and disables the EPROM.
 
-### I/O map (only A0–A4 decoded)
+### I/O map (A4–A2 select the device; A7–A5 must be 0: U3 is enabled by A7 OR A6 and by A5, sheet 1)
 | Addr | R/W | Function |
 |---|---|---|
 | 00–03 | read | Keyboard, one column per read (counter U21, mux 74159 U26) |
@@ -237,9 +238,12 @@ Tools installed on the user's PC: GHDL 6.1.0 (in `%LOCALAPPDATA%\Programs\ghdl`,
        | Settings | `TIKI100/TIKI100.CFG` on the card the helper started from: the last image path for A and B. Read at start-up (falling back to `TIKI100/A.DSK` / `B.DSK`), written when an image is changed. |
        | Helper I/O | 50/51 text address, 52 text data (auto-increment), 53 bit 0 = show the window; 60–6B the Tiki key matrix (column 0–11, 1 = pressed); 6C bit 0 = menu button or F12; 40 bit 2 = keys go to the helper only. |
        | Testing | `osd_text` with a self-checking testbench (pixels against a model); the menu firmware in `tb_ks3_system` with keys pressed by the testbench and the text buffer printed as text. | (e) on the board; (f) ✅ settings file (with the menu).
-8. ⬜ DART/PIO, optional display modes and configuration
-9. ⬜ (Optional) MiSTer port
+8. ⬜ DART/PIO, optional display modes and configuration. **Printer port sync (wanted, 7 December 2026):** the Darklite demos ("Tiki Tiki Ta", "The Hollow") need a hardware modification: a cable from the video expansion port to the printer port, putting VSYNC on PIO port A bit 0 and HSYNC on bit 1. The demos put port A in bit mode (mode 3), wait for VSYNC and take a PIO interrupt on every line (The Hollow: interrupt control word 97, mask FD, so on the falling edge of HSYNC) to change the palette per line. The MiSTer core (github.com/knutel/Tiki100_MiSTer, GPL-2.0-or-later) has this as an option "Printer port sync". Needs a Z80 PIO with mode 3 and interrupts, in the daisy chain CTC → DART → PIO, and palette changes timed to the line
+9. ⬜ (Optional) MiSTer port. Not planned now: a Tiki-100 MiSTer core already exists (knutel/Tiki100_MiSTer)
 10. ✅ Hard disk: built, simulated and working on the board (7 December 2026). TIKO 4.01 boots from TIKIEMUL's `HD0.dsk` in simulation; see "As built" in [research/hard-disk.md](research/hard-disk.md). The I/O decoding now includes A7-A5. The WD1010 Winchester controller on ports 20-27 (an expansion card on the real machine). The monitor ROM already has the driver and boots from it (drive 4). 8 MB images (256 cylinders × 2 heads × 16 sectors × 512 bytes), two drives, served sector by sector from the SD card by the helper. Researched 7 December 2026: [research/hard-disk.md](research/hard-disk.md). Found at the same time: the core decodes only A4-A2 for I/O, so ports 20-3F alias 00-1F; the real board (and MAME) also decode A7-A5 (fixed 7 December 2026)
+11. ✅ Wait states: one per M1 cycle and the VIWT graphics RAM wait states, from schematic sheets 1 and 4 (7 December 2026). Without them the core ran too fast, which matters for software timed by counting instructions
+12. 🟡 HDMI audio (7 December 2026): `rtl/common/hdmi_tx.vhd` sends data islands with 48 kHz audio and the AVI / audio InfoFrames (HDMI mode, CEA mode 29); self-checking testbench passes. Not yet tried on the board
+13. 🟡 Floppy drive sounds (built and simulated 7 December 2026, not yet tried on the board): MAME's CC0 5.25" drive samples (motor start/run/stop, step, seek) played from SRAM (`resource=DRIVESND.BIN`), driven by motor, disk-in and step events from `tiki_fdc`, mixed into the jack and HDMI. Optional: on/off in the menu's config page, default on. Plan: [research/floppy-sound.md](research/floppy-sound.md)
 
 ## 8. Sources and references
 

@@ -8,9 +8,10 @@
  * Every byte the FDC writes marks its 512-byte block in the dirty bitmap
  * (hardware); disk_write_back() copies the marked blocks back into the file.
  *
- * Settings: machines/tiki100/TIKI100.CFG on the first card that has one
- * (else card 0), lines "A=<path>" and "B=<path>", and "HD0=<path>" and
- * "HD1=<path>" for the hard disks (hd.c). Read at start-up, written when an
+ * Settings: machines/tiki100/TIKI100.CFG on the card the Next started the
+ * core from (the one with machines/tiki100/core.cfg; else card 0), lines "A=<path>" and "B=<path>", and "HD0=<path>" and
+ * "HD1=<path>" for the hard disks (hd.c), and "SND=1" / "SND=0" for the floppy
+ * drive sounds (on when missing). Read at start-up, written when an
  * image is changed. Without settings: TIKI100/A.DSK and B.DSK.
  * Paths are always "<card>:/folder/file" (0: = card 0, 1: = card 1).
  */
@@ -28,6 +29,13 @@ uint8_t  dwp[2];
 uint8_t  dro[2];
 uint8_t  card_ok[2];
 uint8_t  cfg_card;
+uint8_t  snd_drive = 1;
+
+void snd_set(uint8_t on)
+{
+    snd_drive = on;
+    SND_CTRL = on;
+}
 
 static FATFS fs[2];
 static FIL   file[2];
@@ -194,7 +202,9 @@ static uint8_t settings_load(void)
     char name[40], *p, *line;
     uint8_t card, d;
 
-    for (card = 0; card < 2; card++) {
+    /* the settings card first, then the other one */
+    for (d = 0; d < 2; d++) {
+        card = d ? 1 - cfg_card : cfg_card;
         if (!card_ok[card])
             continue;
         cfg_path(name, card);
@@ -211,11 +221,12 @@ static uint8_t settings_load(void)
             if (*p)
                 *p++ = 0;
             if ((line[0] == 'A' || line[0] == 'B') && line[1] == '=' && line[2]) {
-                d = line[0] - 'A';
-                disk_insert(d, line + 2);
+                disk_insert(line[0] - 'A', line + 2);
             } else if (line[0] == 'H' && line[1] == 'D' && (line[2] == '0' || line[2] == '1') &&
                        line[3] == '=' && line[4]) {
                 hd_insert(line[2] - '0', line + 4);
+            } else if (line[0] == 'S' && line[1] == 'N' && line[2] == 'D' && line[3] == '=') {
+                snd_set(line[4] != '0');
             }
         }
         return 1;
@@ -223,15 +234,30 @@ static uint8_t settings_load(void)
     return 0;
 }
 
-void settings_save(void)
+/* write the settings file on one card; FR_OK or the FatFs error */
+static uint8_t settings_write(uint8_t card)
 {
     FIL f;
     UINT bw;
     char name[40];
-    uint8_t d;
+    uint8_t r;
 
-    if (!card_ok[cfg_card])
-        return;
+    cfg_path(name, card);
+    r = f_open(&f, name, FA_WRITE | FA_CREATE_ALWAYS);
+    if (r != FR_OK)
+        return r;
+    r = f_write(&f, cfg_buf, strlen(cfg_buf), &bw);
+    if (f_close(&f) != FR_OK && r == FR_OK)
+        r = FR_DISK_ERR;
+    if (r == FR_OK && bw != strlen(cfg_buf))
+        r = FR_DENIED;
+    return r;
+}
+
+uint8_t settings_save(void)
+{
+    uint8_t d, r = FR_NOT_READY;
+
     cfg_buf[0] = 0;
     for (d = 0; d < 2; d++) {
         strcat(cfg_buf, d ? "B=" : "A=");
@@ -243,20 +269,31 @@ void settings_save(void)
         strcat(cfg_buf, hpath[d]);
         strcat(cfg_buf, "\n");
     }
-    cfg_path(name, cfg_card);
-    if (f_open(&f, name, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK) {
-        f_write(&f, cfg_buf, strlen(cfg_buf), &bw);
-        f_close(&f);
-        dbg_puts("settings saved\n");
-    } else {
-        dbg_puts("settings not saved\n");
+    strcat(cfg_buf, snd_drive ? "SND=1\n" : "SND=0\n");
+    /* the settings card first, then the other one */
+    for (d = 0; d < 2; d++) {
+        uint8_t card = d ? 1 - cfg_card : cfg_card;
+        if (!card_ok[card])
+            continue;
+        r = settings_write(card);
+        if (r == FR_OK) {
+            cfg_card = card;
+            dbg_puts("settings saved on card ");
+            DEBUG_OUT = '0' + card;
+            DEBUG_OUT = '\n';
+            return FR_OK;
+        }
     }
+    dbg_puts("settings not saved, error ");
+    dbg_hex(r, 2);
+    DEBUG_OUT = '\n';
+    return r;
 }
 
 void disk_start(void)
 {
     char vol[3] = "0:";
-    char path[24];
+    char path[40];
     uint8_t card, d;
 
     for (card = 0; card < 2; card++) {
@@ -266,7 +303,23 @@ void disk_start(void)
         DEBUG_OUT = vol[0];
         dbg_puts(card_ok[card] ? ": FAT\n" : ": none\n");
     }
+    /* the settings card: the one the Next started the core from (it has
+       machines/tiki100/core.cfg), else card 0 if it is there */
+    snd_set(1);
     cfg_card = card_ok[0] ? 0 : 1;
+    for (card = 0; card < 2; card++) {
+        FIL f;
+        strcpy(path, "0:/machines/tiki100/core.cfg");
+        path[0] = '0' + card;
+        if (card_ok[card] && f_open(&f, path, FA_READ) == FR_OK) {
+            f_close(&f);
+            cfg_card = card;
+            break;
+        }
+    }
+    dbg_puts("settings card ");
+    DEBUG_OUT = '0' + cfg_card;
+    DEBUG_OUT = '\n';
     if (!card_ok[0] && !card_ok[1])
         return;
     if (!settings_load()) {

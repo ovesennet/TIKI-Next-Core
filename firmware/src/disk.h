@@ -16,6 +16,7 @@ extern uint8_t  dwp[2];            /* write protected */
 extern uint8_t  dro[2];            /* the file is read-only */
 extern uint8_t  card_ok[2];        /* card mounted (volume 0: / 1:) */
 extern uint8_t  cfg_card;          /* card with the settings file */
+extern uint8_t  snd_drive;         /* floppy drive sounds on (default) */
 
 uint8_t  size_ok(uint32_t size);
 void     disk_start(void);                 /* mount cards, load settings, insert images */
@@ -23,6 +24,7 @@ uint8_t  disk_insert(uint8_t drive, const char *path);
 void     disk_eject(uint8_t drive);
 void     disk_set_wp(uint8_t drive, uint8_t wp);
 uint16_t disk_write_back(uint8_t drive);
-void     settings_save(void);
+void     snd_set(uint8_t on);
+uint8_t  settings_save(void);                /* FR_OK, or the FatFs error */
 
 #endif

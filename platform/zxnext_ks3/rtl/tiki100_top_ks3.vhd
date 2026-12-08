@@ -45,7 +45,11 @@
 -- Sound: the AY-3-8912 (mono) through a delta-sigma DAC to both channels of
 -- the audio jack and to the internal speaker.
 --
--- Not yet connected: serial ports, HDMI audio.
+-- HDMI audio: the same sound, 48 kHz on both channels (hdmi_tx data islands).
+-- Floppy drive sounds (drive_sound, samples in SRAM from DRIVESND.BIN) are
+-- mixed into both.
+--
+-- Not yet connected: serial ports.
 
 library ieee;
 use ieee.std_logic_1164.all;
@@ -139,7 +143,16 @@ architecture rtl of tiki100_top_ks3 is
   signal osd_show   : std_logic;
   signal rgb_o      : std_logic_vector(7 downto 0);
   signal audio      : unsigned(9 downto 0);
+  signal drive_snd  : signed(15 downto 0);
+  signal mix_dac    : unsigned(11 downto 0) := (others => '0');
+  signal mix_hdmi   : signed(15 downto 0) := (others => '0');
   signal audio_bit  : std_logic;
+  -- HDMI audio: a sample handshake from clk_pix (48 kHz) to clk_sys and back
+  signal aud_tick, aud_valid : std_logic := '0';
+  signal aud_req, aud_ack    : std_logic := '0';   -- toggles
+  signal req_s, ack_s        : std_logic_vector(2 downto 0) := (others => '0');
+  signal aud_hold            : signed(15 downto 0) := (others => '0');
+  signal aud_s               : signed(15 downto 0) := (others => '0');
   signal de_o, hs_o, vs_o : std_logic;
 
   -- video
@@ -265,6 +278,7 @@ begin
       mode_out   => mode,
       scroll_out => scroll,
       audio      => audio,
+      drive_snd  => drive_snd,
       ram_addr   => ram_addr_o,
       ram_data   => ram_data_io,
       ram_cs_n   => ram_cs_n_o,
@@ -421,6 +435,10 @@ begin
       de       => de_o,
       hsync    => hs_n,       -- levels as on the wire
       vsync    => vs_n,
+      aud_tick  => aud_tick,
+      aud_valid => aud_valid,
+      aud_l     => aud_s,
+      aud_r     => aud_s,
       hdmi_p_o => hdmi_p_o,
       hdmi_n_o => hdmi_n_o
     );
@@ -435,8 +453,50 @@ begin
   -- the internal speaker
   ---------------------------------------------------------------------------
   dac : entity work.sigma_delta_dac
-    generic map (WIDTH => 10)
-    port map (clk => clk_sys, reset => sys_rst, din => audio, dout => audio_bit);
+    generic map (WIDTH => 12)
+    port map (clk => clk_sys, reset => sys_rst, din => mix_dac, dout => audio_bit);
+
+  -- the mix, as the MiSTer core scales it: AY (0-765) x 4, plus the drive
+  -- sound (peak 16000) / 32, about +-500, plus 512, for the 12-bit DAC;
+  -- for HDMI the AY around 0 x 32 plus the drive sound / 4
+  process (clk_sys)
+  begin
+    if rising_edge(clk_sys) then
+      mix_dac  <= unsigned(resize(signed('0' & audio) * 4 + 512 +
+                                  shift_right(drive_snd, 5), 12));
+      mix_hdmi <= shift_left(resize(signed('0' & audio), 16) - 383, 5) +
+                  shift_right(drive_snd, 2);
+    end if;
+  end process;
+
+  -- HDMI: at each 48 kHz tick (clk_pix) ask clk_sys for the sound level;
+  -- clk_sys holds it in aud_hold and answers; aud_hold is stable when the
+  -- answer arrives. aud_hold is the mixed sample (mix_hdmi).
+  process (clk_pix)
+  begin
+    if rising_edge(clk_pix) then
+      aud_valid <= '0';
+      if aud_tick = '1' then
+        aud_req <= not aud_req;
+      end if;
+      ack_s <= ack_s(1 downto 0) & aud_ack;
+      if ack_s(2) /= ack_s(1) then
+        aud_s     <= aud_hold;
+        aud_valid <= '1';
+      end if;
+    end if;
+  end process;
+
+  process (clk_sys)
+  begin
+    if rising_edge(clk_sys) then
+      req_s <= req_s(1 downto 0) & aud_req;
+      if req_s(2) /= req_s(1) then
+        aud_hold <= mix_hdmi;
+        aud_ack  <= not aud_ack;
+      end if;
+    end if;
+  end process;
 
   process (clk_sys)
   begin

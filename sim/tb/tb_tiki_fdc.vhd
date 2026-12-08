@@ -48,6 +48,9 @@ architecture sim of tb_tiki_fdc is
   signal mem_addr : std_logic_vector(21 downto 0);
   signal mem_rd, mem_wr, mem_ack : std_logic := '0';
   signal mem_dout, mem_din : std_logic_vector(7 downto 0) := (others => '0');
+  signal step     : std_logic;
+  signal step_n   : natural := 0;
+  signal step_tprev, step_tlast : time := 0 ns;
 
   type mem_t is array (0 to MEM_SIZE - 1) of natural range 0 to 255;
 
@@ -93,7 +96,16 @@ begin
       wprot => wprot,
       mem_addr => mem_addr, mem_rd => mem_rd, mem_wr => mem_wr,
       mem_dout => mem_dout, mem_din => mem_din, mem_ack => mem_ack,
-      busy_out => open);
+      busy_out => open, step_out => step);
+
+  -- step pulses: count them and keep the time between the last two
+  step_count : process
+  begin
+    wait until rising_edge(clk) and step = '1';
+    step_n     <= step_n + 1;
+    step_tprev <= step_tlast;
+    step_tlast <= now;
+  end process;
 
   -- image memory, answers after two clocks
   memory : process (clk)
@@ -127,6 +139,7 @@ begin
     variable st     : std_logic_vector(7 downto 0);
     variable crc    : std_logic_vector(15 downto 0);
     variable seen   : boolean;
+    variable n0     : natural;
 
     procedure expect(name : string; c : boolean) is
     begin
@@ -270,12 +283,17 @@ begin
     expect("index pulses while the motor runs", seen);
 
 
+    n0 := step_n;
     wreg(3, 5);
     wreg(0, 16#1C#);                         -- seek, head load, verify
     wait_done(st);
     rreg(1, v);
     expect("seek 5 with verify (status " & to_hstring(st) & ", track " & to_hstring(v) & ")",
            st(4) = '0' and st(2) = '0' and v = x"05");
+    -- 6 ms rate: 6000 time units of US_CLKS clocks
+    expect("seek 5: 5 step pulses, 6 ms apart (" & integer'image(step_n - n0) & ", " &
+           time'image(step_tlast - step_tprev) & ")",
+           step_n - n0 = 5 and step_tlast - step_tprev = 6000 * 2 * 50 ns);
 
     wreg(3, 42);
     wreg(0, 16#1C#);

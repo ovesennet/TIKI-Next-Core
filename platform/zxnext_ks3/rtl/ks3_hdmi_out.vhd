@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- Copyright (C) 2026 Tommy Ovesen
 --
--- HDMI (DVI signalling) output for the ZX Spectrum Next KS3 (Issue 5).
+-- HDMI output for the ZX Spectrum Next KS3 (Issue 5).
 --
 -- The KS3 drives the HDMI connector straight from the FPGA (TMDS_33).
 -- Channel order on hdmi_p_o/hdmi_n_o, as in the Next's own top level:
@@ -19,18 +19,23 @@
 --              fast for a shift register in logic. reset must be held for a
 --              few clk_pix cycles after the clocks are stable.
 --
--- No HDMI data islands are sent, so the sink sees plain DVI: RGB video,
--- no audio. Audio can be added later with data islands.
+-- The symbols come from hdmi_tx (rtl/common): video with data islands that
+-- carry 48 kHz stereo audio and the AVI / audio InfoFrames, so the sink
+-- sees HDMI with sound. H_TOTAL and PIX_HZ must match the video timing.
 
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 library unisim;
 use unisim.vcomponents.all;
 
 entity ks3_hdmi_out is
   generic (
-    SERIALIZER : string := "ODDR"   -- "ODDR" or "OSERDES"
+    SERIALIZER : string  := "ODDR";     -- "ODDR" or "OSERDES"
+    H_TOTAL    : natural := 1728;
+    PIX_HZ     : natural := 54062500;
+    VIC        : natural := 29
   );
   port (
     clk_pix  : in  std_logic;
@@ -43,6 +48,11 @@ entity ks3_hdmi_out is
     de       : in  std_logic;
     hsync    : in  std_logic;   -- sync levels as they should appear on the wire
     vsync    : in  std_logic;
+    -- audio, clk_pix domain (see hdmi_tx)
+    aud_tick  : out std_logic;
+    aud_valid : in  std_logic := '0';
+    aud_l     : in  signed(15 downto 0) := (others => '0');
+    aud_r     : in  signed(15 downto 0) := (others => '0');
     -- KS3 pins
     hdmi_p_o : out std_logic_vector(3 downto 0);
     hdmi_n_o : out std_logic_vector(3 downto 0)
@@ -59,12 +69,12 @@ architecture rtl of ks3_hdmi_out is
 
 begin
 
-  enc_b : entity work.tmds_encoder
-    port map (clk => clk_pix, de => de, d => b8, c => vsync & hsync, q => sym(0));
-  enc_g : entity work.tmds_encoder
-    port map (clk => clk_pix, de => de, d => g8, c => "00", q => sym(1));
-  enc_r : entity work.tmds_encoder
-    port map (clk => clk_pix, de => de, d => r8, c => "00", q => sym(2));
+  tx : entity work.hdmi_tx
+    generic map (H_TOTAL => H_TOTAL, PIX_HZ => PIX_HZ, VIC => VIC, ASPECT => 1)
+    port map (clk => clk_pix, r8 => r8, g8 => g8, b8 => b8, de => de,
+              hsync => hsync, vsync => vsync, aud_tick => aud_tick,
+              aud_valid => aud_valid, aud_l => aud_l, aud_r => aud_r,
+              sym0 => sym(0), sym1 => sym(1), sym2 => sym(2));
   sym(3) <= "0000011111";  -- the clock channel: 5 high, 5 low per pixel
 
   gen_oddr : if SERIALIZER = "ODDR" generate

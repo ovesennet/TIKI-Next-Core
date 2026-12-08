@@ -6,8 +6,9 @@
 -- Read: data out 10 ns after the inputs change while CS and OE are low and
 -- WE is high, for the bytes selected by LB / UB. Write: the selected bytes
 -- are stored when WE goes high (or CS goes high) while WE was low.
--- Before time 0 the model loads up to two files at byte addresses, as the
--- Next firmware does with resource= (FILE0 at ADDR0, FILE1 at ADDR1).
+-- Before time 0 the model loads up to three files at byte addresses, as the
+-- Next firmware does with resource= (FILE0 at ADDR0, FILE1 at ADDR1, FILE2
+-- at ADDR2).
 -- Untouched memory reads as 00.
 -- ============================================================================
 
@@ -20,7 +21,9 @@ entity sram_model is
     FILE0 : string  := "";
     ADDR0 : natural := 0;
     FILE1 : string  := "";
-    ADDR1 : natural := 0
+    ADDR1 : natural := 0;
+    FILE2 : string  := "";
+    ADDR2 : natural := 0
   );
   port (
     addr : in    std_logic_vector(20 downto 0);
@@ -72,6 +75,7 @@ begin
   begin
     load(FILE0, ADDR0);
     load(FILE1, ADDR1);
+    load(FILE2, ADDR2);
     data <= (others => 'Z');
     loop
       wait on addr, data, cs_n, oe_n, we_n, lb_n, ub_n;

@@ -26,9 +26,13 @@
 -- I/O decoding: the main board's devices are at 00-1F only (A7-A5 = 0), as
 -- on the real board and in MAME; 20-FF is the expansion bus.
 --
+--   * Wait states as on the board (schematic 29095-1 U39, 29095-4 U127):
+--     one on every M1 cycle, and graphics RAM accesses held until the
+--     CPU's turn in SWCLK's 800 ns period has passed (VIWT). Off with
+--     waits = '0'.
+--
 -- Not implemented yet (reads return FF, writes are ignored):
---   DART (04-07), PIO (08-0B), the extra M1 wait state and the VIWT wait
---   states for graphics access.
+--   DART (04-07), PIO (08-0B).
 --
 -- All writes are level-sensitive while WR_n is low, which is harmless for
 -- RAM and registers and avoids depending on exactly when the T80 drives its
@@ -49,6 +53,7 @@ entity tiki100_core is
     reset      : in  std_logic;                       -- active high
     ce_pix     : in  std_logic;                       -- 20 MHz dot clock enable
     ce_cpu     : in  std_logic;                       -- 4 MHz CPU clock enable
+    waits      : in  std_logic := '1';                -- the board's wait states
 
     -- ROM loading (e.g. from SRAM on the Next, or from the testbench).
     -- Write while reset is held.
@@ -93,6 +98,11 @@ entity tiki100_core is
     fd_mem_din  : in  std_logic_vector(7 downto 0) := (others => '0');
     fd_mem_ack  : in  std_logic := '0';
     fd_busy     : out std_logic;                      -- for a drive lamp
+    -- drive events, for drive sounds: a one-clock pulse per head step, the
+    -- motor line, and whether the selected drive has a disk
+    fd_step     : out std_logic;
+    fd_motor    : out std_logic;
+    fd_loaded   : out std_logic;
 
     -- Hard disk card (see tiki_hdc): drives with an image, and the host
     -- that serves the sectors
@@ -193,6 +203,19 @@ architecture rtl of tiki100_core is
   signal fdc_addr    : std_logic_vector(1 downto 0);
   signal fdc_dout    : std_logic_vector(7 downto 0);
 
+  -- Wait states
+  signal wait_n      : std_logic := '1';              -- as the T80 sees it
+  signal u39a        : std_logic := '1';              -- WAIT on the board
+  signal u39b        : std_logic := '1';
+  signal u127a       : std_logic := '0';
+  signal u127b       : std_logic := '0';
+  signal swclk       : std_logic;
+  signal swclk_d     : std_logic := '0';
+  signal vir_acc     : std_logic;
+  signal vir_req     : std_logic;
+  signal viwt        : std_logic;                     -- VIWT active
+  signal ph          : natural range 0 to 7 := 0;     -- clocks since ce_cpu
+
   -- Hard disk
   signal hdc_wr      : std_logic;
   signal hdc_rd      : std_logic;
@@ -217,7 +240,7 @@ begin
       RESET_n => reset_n,
       CLK_n   => clk,
       CLKEN   => ce_cpu,
-      WAIT_n  => '1',
+      WAIT_n  => wait_n,
       INT_n   => int_n,
       NMI_n   => '1',
       BUSRQ_n => '1',
@@ -237,6 +260,73 @@ begin
   mem_wr <= not mreq_n and not wr_n;
   io_rd  <= not iorq_n and not rd_n and m1_n;   -- M1 + IORQ is an interrupt acknowledge
   io_wr  <= not iorq_n and not wr_n;
+
+  ---------------------------------------------------------------------------
+  -- Wait states, modelled gate by gate on the system clock. Each ce_cpu is
+  -- a rising edge of the CPU clock.
+  --
+  -- U39 (two D flip-flops on the CPU clock): A samples M1 and drives WAIT;
+  -- B samples A and, when low, presets A at once. So an M1 cycle gets one
+  -- wait state: A goes low at the start of T2, B follows a clock later and
+  -- sets A again.
+  --
+  -- U127 (two J-K flip-flops, held clear while there is no graphics RAM
+  -- request): A sets when SWCLK falls (the CPU's turn begins), B when SWCLK
+  -- rises after that (the turn has been used). VIWT = a graphics RAM
+  -- access with B not yet set; it clears U39 A (WAIT low) and presets B.
+  -- WAIT goes high again at the first CPU clock after VIWT ends.
+  --
+  -- A real Z80 samples WAIT at the falling clock edge in T2 (and Tw); the
+  -- T80 looks at WAIT_n at the clock enable that ends T2. So WAIT is
+  -- sampled half a CPU clock (two system clocks) after ce_cpu and given to
+  -- the T80 for its next clock enable.
+  ---------------------------------------------------------------------------
+  vir_acc <= not mreq_n and sel_vir;
+  vir_req <= vir_acc and (not rd_n or not wr_n);
+  viwt    <= vir_acc and not u127b and waits;
+
+  process (clk)
+    variable a, b : std_logic;
+  begin
+    if rising_edge(clk) then
+      swclk_d <= swclk;
+      if vir_req = '0' then
+        u127a <= '0';
+        u127b <= '0';
+      elsif swclk_d = '1' and swclk = '0' then
+        u127a <= not u127b;
+      elsif swclk_d = '0' and swclk = '1' then
+        u127b <= u127b or u127a;
+      end if;
+
+      a := u39a;
+      b := u39b;
+      if ce_cpu = '1' then
+        a := m1_n or not waits;
+        b := u39a;
+      end if;
+      if viwt = '1' then
+        a := '0';
+        b := '1';
+      elsif b = '0' then
+        a := '1';
+      end if;
+      u39a <= a;
+      u39b <= b;
+
+      if ce_cpu = '1' then
+        ph <= 0;
+      elsif ph /= 7 then
+        ph <= ph + 1;
+      end if;
+      if ph = 1 then                    -- the second clock after ce_cpu
+        wait_n <= u39a;
+      end if;
+      if reset = '1' then
+        wait_n <= '1';
+      end if;
+    end if;
+  end process;
 
   io_dev   <= cpu_a(4 downto 2);
   io_lo    <= '1' when cpu_a(7 downto 5) = "000" else '0';
@@ -330,8 +420,13 @@ begin
       mem_dout => fd_mem_dout,
       mem_din  => fd_mem_din,
       mem_ack  => fd_mem_ack,
-      busy_out => fd_busy
+      busy_out => fd_busy,
+      step_out => fd_step
     );
+
+  fd_motor  <= sysreg(6);
+  fd_loaded <= '1' when (sysreg(0) = '1' and unsigned(fd_size0) /= 0) or
+                        (sysreg(1) = '1' and unsigned(fd_size1) /= 0) else '0';
 
   ---------------------------------------------------------------------------
   -- Hard disk card (20-27), passed on once at the end of the I/O cycle
@@ -433,7 +528,8 @@ begin
       ext_addr => ext_addr,
       ext_q    => ext_q,
       pal_out  => pal_out,
-      mode_out => mode_out
+      mode_out => mode_out,
+      swclk    => swclk
     );
 
   scroll_out <= ay_port_a;

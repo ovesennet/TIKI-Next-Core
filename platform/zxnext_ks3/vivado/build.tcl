@@ -33,6 +33,7 @@ set part xc7a35tcsg324-2
 # Sources for each top level. Shared files first.
 set sources [list \
   [file join $root rtl common tmds_encoder.vhd] \
+  [file join $root rtl common hdmi_tx.vhd] \
   [file join $plat rtl ks3_vga_ddr.vhd] \
   [file join $plat rtl ks3_hdmi_out.vhd] \
 ]
@@ -54,6 +55,7 @@ switch -- $top {
     lappend sources [file join $root rtl tiki tiki_ps2_keymap.vhd]
     lappend sources [file join $root rtl tiki tiki_fdc.vhd]
     lappend sources [file join $root rtl tiki tiki_hdc.vhd]
+    lappend sources [file join $root rtl common drive_sound.vhd]
     lappend sources [file join $root rtl common spi_master.vhd]
     lappend sources [file join $root rtl common osd_font_pkg.vhd]
     lappend sources [file join $root rtl common osd_text.vhd]

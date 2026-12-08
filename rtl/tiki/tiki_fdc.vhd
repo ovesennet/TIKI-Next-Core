@@ -90,7 +90,9 @@ entity tiki_fdc is
     mem_din  : in  std_logic_vector(7 downto 0);   -- from memory
     mem_ack  : in  std_logic;
 
-    busy_out : out std_logic                       -- for a drive lamp
+    busy_out : out std_logic;                      -- for a drive lamp
+    step_out : out std_logic                       -- one clock per step pulse
+                                                   -- to a selected drive
   );
 end entity;
 
@@ -191,6 +193,7 @@ architecture rtl of tiki_fdc is
   -- selected drive
   signal drv     : natural range 0 to 1;
   signal drv_on  : std_logic;                   -- a drive is selected
+  signal step_p  : std_logic := '0';
   signal g       : geom_t;
   signal base    : unsigned(21 downto 0);
   signal ready   : std_logic;
@@ -225,6 +228,7 @@ begin
     dat_r                         when others;
 
   busy_out <= busy;
+  step_out <= step_p;
   mem_addr <= std_logic_vector(maddr);
   mem_rd   <= memrd;
   mem_wr   <= memwr;
@@ -297,8 +301,10 @@ begin
       if g.fm then return 64; else return 32; end if;
     end function;
 
+    -- a step pulse: the head moves, then waits the step rate
     procedure step_rate is
     begin
+      step_p <= drv_on;
       case cmd(1 downto 0) is
         when "00"   => dly <= 6000;
         when "01"   => dly <= 12000;
@@ -316,6 +322,7 @@ begin
 
   begin
     if rising_edge(clk) then
+      step_p <= '0';
       if tick = '1' and dly /= 0 then
         dly <= dly - 1;
       end if;

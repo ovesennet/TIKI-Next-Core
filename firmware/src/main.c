@@ -21,7 +21,7 @@
 #include "menu.h"
 #include "hd.h"
 
-#define FW_VERSION    6
+#define FW_VERSION    8
 #define WRITE_BACK_MS 1000
 
 void dbg_puts(const char *s)
