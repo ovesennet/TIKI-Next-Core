@@ -18,9 +18,11 @@
 -- helper. The helper reads the SD card (FAT) and copies disk images into the
 -- SRAM for the floppy controller.
 --
--- Video: tiki_video_hd draws the picture from graphics RAM at 1440 x 576,
--- 50 Hz (CEA-861 mode 29), the same signal on VGA and HDMI. The Tiki picture
--- is 1024 x 512 in the middle (every line twice). 576 lines is the timing the
+-- Video: tiki_video_hd doubles the Tiki's own lines to 1440 x 576, 50 Hz
+-- (CEA-861 mode 29 timing with 1730 pixels per line and 624 lines, so a
+-- frame lasts exactly one Tiki frame and the output stays locked to it),
+-- the same signal on VGA and HDMI. The Tiki picture is 1024 x 512 in the
+-- middle (every line twice). 576 lines is the timing the
 -- Next and its other cores use, so monitors scale it to the whole screen;
 -- 1280 x 720 was tried first, and a monitor showed it pixel for pixel in the
 -- middle of its 1080p panel, far too small.
@@ -156,7 +158,7 @@ architecture rtl of tiki100_top_ks3 is
   signal de_o, hs_o, vs_o : std_logic;
 
   -- video
-  signal ext_addr   : std_logic_vector(13 downto 0);
+  signal ext_addr   : std_logic_vector(10 downto 0);
   signal next_keys  : std_logic_vector(55 downto 0);
   signal tiki_keys  : std_logic_vector(12*8-1 downto 0);
   signal next_tiki  : std_logic_vector(12*8-1 downto 0);
@@ -168,9 +170,8 @@ architecture rtl of tiki100_top_ks3 is
   signal ps2_err    : std_logic_vector(1 downto 0);
   signal ps2_c      : std_logic_vector(1 downto 0);
   signal ps2_d      : std_logic_vector(1 downto 0);
-  signal ext_q      : std_logic_vector(15 downto 0);
-  signal line_addr  : std_logic_vector(7 downto 0);
-  signal line_regs  : std_logic_vector(143 downto 0);
+  signal ext_q      : std_logic_vector(7 downto 0);
+  signal ext_sync   : std_logic;
   signal rgb        : std_logic_vector(7 downto 0);
   signal de, hs, vs, hs_n, vs_n : std_logic;
   signal r8, g8, b8 : std_logic_vector(7 downto 0);
@@ -273,8 +274,7 @@ begin
       ext_clk    => clk_pix,
       ext_addr   => ext_addr,
       ext_q      => ext_q,
-      ext_line   => line_addr,
-      ext_regs   => line_regs,
+      ext_sync   => ext_sync,
       audio      => audio,
       drive_snd  => drive_snd,
       ram_addr   => ram_addr_o,
@@ -364,10 +364,10 @@ begin
     port map (
       clk       => clk_pix,
       reset     => pix_rst,
-      ram_addr  => ext_addr,
-      ram_q     => ext_q,
-      line_addr => line_addr,
-      line_regs => line_regs,
+      buf_addr  => ext_addr,
+      buf_q     => ext_q,
+      sync      => ext_sync,
+      locked    => open,
       rgb       => rgb,
       de        => de,
       hsync     => hs,
@@ -421,7 +421,7 @@ begin
     );
 
   hdmi : entity work.ks3_hdmi_out
-    generic map (SERIALIZER => "OSERDES")
+    generic map (SERIALIZER => "OSERDES", H_TOTAL => 1730)
     port map (
       clk_pix  => clk_pix,
       clk_x5   => clk_x5,

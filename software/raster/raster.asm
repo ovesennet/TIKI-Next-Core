@@ -6,11 +6,13 @@
 ; Tests the Z80 PIO and the "printer port sync" cable (on the real machine a
 ; cable from the video expansion port to the printer port; in the core the
 ; setting "Printer port sync" in the disk menu's Settings page): VSYNC on
-; PIO port A bit 0, HSYNC on bit 1, both active high. This is how the
+; PIO port A bit 0 (active high) and /HSYNC on bit 1 (active low), as the
+; video expansion port gives them (sheet 5: pin 27 VSYNC, pin 16 /HSYNC).
+; This is how the
 ; Darklite demos make their raster effects.
 ;
 ; The graphics RAM is cleared and mode 3 (16 colours) selected, so every
-; pixel uses palette entry 0. The PIO interrupts at the end of each HSYNC
+; pixel uses palette entry 0. The PIO interrupts at the start of each HSYNC
 ; (bit mode, monitoring bit 1, OR, active low: interrupt control word 97,
 ; mask FD, as in "The Hollow"); the interrupt routine counts lines from
 ; VSYNC and writes the colour register, and the palette entry 0 is
@@ -257,7 +259,7 @@ qh_wait:
     ei
     jp      kbd_flush
 
-; The end of each HSYNC. During VSYNC (port A bit 0 high) the line counter
+; The start of each HSYNC. During VSYNC (port A bit 0 high) the line counter
 ; is held at 0 and the phase moves on once per frame; on the other lines
 ; the colour for the next line goes to the colour register.
 line_isr:

@@ -29,15 +29,12 @@
 -- Everything runs on a single system clock (clk) with clock enable
 -- ce_pix = 20 MHz. The output has 15 kHz PAL timing.
 --
--- External read port (generic EXT_PORT = true): a second copy of the
--- graphics RAM, written together with the first, that another module can
--- read on its own clock (ext_clk), and the line registers: for each of the
--- 256 visible lines, the palette, mode register and scroll as they were
--- when the line was drawn (taken at the start of the line, just after the
--- palette write). With them tiki_video_hd draws the same picture at another
--- timing for VGA/HDMI, including palette changes from line to line (raster
--- bars). The copy costs 8 more block RAMs (36 Kbit each), the line
--- registers 2.
+-- External line buffer (generic EXT_PORT = true): the last two lines of
+-- the picture as this module outputs it (rgb, after the palette), readable
+-- on another clock (ext_clk). ext_sync toggles when line 0 of the picture
+-- starts. tiki_video_hd uses them to show the same picture on VGA/HDMI,
+-- locked to this frame: each line exactly as the real machine's beam drew
+-- it, one line later. One block RAM.
 -- ============================================================================
 
 library ieee;
@@ -46,7 +43,14 @@ use ieee.numeric_std.all;
 
 entity tiki_video is
   generic (
-    H_SYNC_START : natural := 66;   -- ASSUMPTION: words (16 dots) from line start
+    -- HSYNC: words 66-71 of the board's 80-word line counter (U149, decoded
+    -- by U125/U150/U118, sheet 4). The board shows word k during counter
+    -- word k + 1 (shift register load, BLANK = HBLANK delayed by U159), while
+    -- this model shows word k during word k. So, counted from the picture as
+    -- here, HSYNC starts at word 65: it ends 9 words (7.2 us) before the
+    -- next line, as on the board. (Until 8 December 2026: 66, which left the
+    -- Darklite demos' line interrupt 0.8 us too little before the next line.)
+    H_SYNC_START : natural := 65;
     H_SYNC_LEN   : natural := 6;    -- 6 words = 96 dots = 4.8 us (fig. 4.3)
     V_TOTAL      : natural := 312;  -- 256 active + approx. 3.6 ms VBLANK (56 lines)
     V_SYNC_START : natural := 275;  -- ASSUMPTION (as the MiSTer core)
@@ -79,17 +83,13 @@ entity tiki_video is
     hsync_n  : out std_logic;
     vsync_n  : out std_logic;
 
-    -- External read port (EXT_PORT = true). ext_q is the 16-bit word at
-    -- ext_addr (line & word, scroll NOT added), one ext_clk after the address.
+    -- External line buffer (EXT_PORT = true): ext_addr = line bit 0 & dot
+    -- (0-1023); ext_q is that dot's colour (RRRGGGBB) one ext_clk later.
+    -- ext_sync toggles at the first dot of line 0.
     ext_clk  : in  std_logic := '0';
-    ext_addr : in  std_logic_vector(13 downto 0) := (others => '0');
-    ext_q    : out std_logic_vector(15 downto 0);
-
-    -- Line registers (EXT_PORT = true), read on ext_clk one clock after
-    -- ext_line: bits 8n+7..8n palette entry n, 135..128 mode register,
-    -- 143..136 scroll
-    ext_line : in  std_logic_vector(7 downto 0) := (others => '0');
-    ext_regs : out std_logic_vector(143 downto 0);
+    ext_addr : in  std_logic_vector(10 downto 0) := (others => '0');
+    ext_q    : out std_logic_vector(7 downto 0);
+    ext_sync : out std_logic;
 
     -- SWCLK (U101 QD on the board): bit 3 of the dot counter, 800 ns period,
     -- high in the second half of each 16-dot word. The CPU's graphics RAM
@@ -112,6 +112,7 @@ architecture rtl of tiki_video is
 
   type pal_t is array (0 to 15) of std_logic_vector(7 downto 0);
   signal palette : pal_t := (others => (others => '0'));
+  signal pal_flat : std_logic_vector(127 downto 0);  -- for testbenches only
 
   signal hcnt : unsigned(10 downto 0) := (others => '0');  -- 0..1279
   signal vcnt : unsigned(8 downto 0)  := (others => '0');  -- 0..V_TOTAL-1
@@ -133,6 +134,10 @@ architecture rtl of tiki_video is
   signal vs1    : std_logic := '1';
 
 begin
+
+  gen_pal_flat : for i in 0 to 15 generate
+    pal_flat(i * 8 + 7 downto i * 8) <= palette(i);
+  end generate;
 
   ---------------------------------------------------------------------------
   -- Addresses
@@ -199,79 +204,6 @@ begin
     end if;
   end process;
 
-  -- Second copy for the external read port: written like the first one,
-  -- read on ext_clk (simple dual-port block RAM).
-  gen_ext : if EXT_PORT generate
-    signal ram2_lo : ram_t := (others => (others => '0'));
-    signal ram2_hi : ram_t := (others => (others => '0'));
-  begin
-    -- one process per RAM and port, so synthesis infers block RAM
-    ram2_lo_wr : process (clk)
-    begin
-      if rising_edge(clk) then
-        if cpu_we = '1' and cpu_addr(0) = '0' then
-          ram2_lo(to_integer(cpu_ram_addr)) <= cpu_din;
-        end if;
-      end if;
-    end process;
-
-    ram2_hi_wr : process (clk)
-    begin
-      if rising_edge(clk) then
-        if cpu_we = '1' and cpu_addr(0) = '1' then
-          ram2_hi(to_integer(cpu_ram_addr)) <= cpu_din;
-        end if;
-      end if;
-    end process;
-
-    ram2_lo_rd : process (ext_clk)
-    begin
-      if rising_edge(ext_clk) then
-        ext_q(7 downto 0) <= ram2_lo(to_integer(unsigned(ext_addr)));
-      end if;
-    end process;
-
-    ram2_hi_rd : process (ext_clk)
-    begin
-      if rising_edge(ext_clk) then
-        ext_q(15 downto 8) <= ram2_hi(to_integer(unsigned(ext_addr)));
-      end if;
-    end process;
-  end generate;
-
-  -- line registers: written at dot 1 of each visible line
-  gen_lregs : if EXT_PORT generate
-    type lregs_t is array (0 to 255) of std_logic_vector(143 downto 0);
-    signal lregs : lregs_t := (others => (others => '0'));
-    signal lr_d  : std_logic_vector(143 downto 0);
-  begin
-    gen_d : for i in 0 to 15 generate
-      lr_d(8 * i + 7 downto 8 * i) <= palette(i);
-    end generate;
-    lr_d(135 downto 128) <= mode_reg;
-    lr_d(143 downto 136) <= scroll;
-
-    lregs_wr : process (clk)
-    begin
-      if rising_edge(clk) then
-        if ce_pix = '1' and hcnt = 1 and vcnt < V_ACTIVE then
-          lregs(to_integer(vcnt(7 downto 0))) <= lr_d;
-        end if;
-      end if;
-    end process;
-
-    lregs_rd : process (ext_clk)
-    begin
-      if rising_edge(ext_clk) then
-        ext_regs <= lregs(to_integer(unsigned(ext_line)));
-      end if;
-    end process;
-  end generate;
-
-  gen_no_ext : if not EXT_PORT generate
-    ext_q    <= (others => '0');
-    ext_regs <= (others => '0');
-  end generate;
 
   cpu_dout <= cpu_q_lo when cpu_a0_d = '0' else cpu_q_hi;  -- A0=0 -> low byte (confirmed by MAME)
 
@@ -320,15 +252,25 @@ begin
           else
             vcnt <= vcnt + 1;
           end if;
-          -- MRAMW: palette write at the end of HBLANK. Repeated every line
-          -- while bit 7 of the mode register is set (p. 1.33).
-          -- The S189 inverts: the colour register value is stored inverted
-          -- (MAME: colordata = ~m_palette_val). The palette holds RRRGGGBB.
-          if mode_reg(7) = '1' then
-            palette(to_integer(unsigned(mode_reg(3 downto 0)))) <= not color_reg;
-          end if;
         else
           hcnt <= hcnt + 1;
+        end if;
+
+        -- MRAMW: palette write at the end of HBLANK, repeated every line
+        -- while bit 7 of the mode register is set (p. 1.33). On the board
+        -- HBLANK ends at the line counter's wrap, 14 words after the start
+        -- of HSYNC (counter words 66 -> 80). This model shows the picture
+        -- one word earlier than the board's counter (see H_SYNC_START), so
+        -- the write comes at the end of word 78 here, not at the wrap.
+        -- "The Hollow" needs it there: its palette upload writes the mode
+        -- register (entry number) about 225 dots after the start of HSYNC
+        -- and the colour 115 dots later, and both must come after the same
+        -- write. (Until 9 December 2026 it was at the wrap, which split the
+        -- pair and gave whole-screen colour flashes.)
+        -- The S189 inverts: the colour register value is stored inverted
+        -- (MAME: colordata = ~m_palette_val). The palette holds RRRGGGBB.
+        if hcnt = H_TOTAL - 17 and mode_reg(7) = '1' then
+          palette(to_integer(unsigned(mode_reg(3 downto 0)))) <= not color_reg;
         end if;
 
         -- When does hold register U106 latch a new pixel? (as in MAME)
@@ -399,5 +341,58 @@ begin
   end process;
 
   swclk <= hcnt(3);
+
+  ---------------------------------------------------------------------------
+  -- External line buffer: the last two lines of the output, by line parity
+  ---------------------------------------------------------------------------
+
+  gen_lbuf : if EXT_PORT generate
+    type lbuf_t is array (0 to 2047) of std_logic_vector(7 downto 0);
+    signal lbuf   : lbuf_t := (others => (others => '0'));
+    signal wx     : unsigned(9 downto 0) := (others => '0');
+    signal wb     : std_logic := '0';
+    signal de_d   : std_logic := '0';
+    signal sync_t : std_logic := '0';
+  begin
+    lbuf_wr : process (clk)
+      variable x : unsigned(9 downto 0);
+      variable b : std_logic;
+    begin
+      if rising_edge(clk) then
+        if ce_pix = '1' then
+          de_d <= de;
+          if de = '1' then
+            if de_d = '0' then                  -- first dot of a line
+              x := (others => '0');
+              b := vcnt(0);
+              if vcnt = 0 then
+                sync_t <= not sync_t;
+              end if;
+            else
+              x := wx + 1;
+              b := wb;
+            end if;
+            lbuf(to_integer(b & x)) <= rgb;
+            wx <= x;
+            wb <= b;
+          end if;
+        end if;
+      end if;
+    end process;
+
+    lbuf_rd : process (ext_clk)
+    begin
+      if rising_edge(ext_clk) then
+        ext_q <= lbuf(to_integer(unsigned(ext_addr)));
+      end if;
+    end process;
+
+    ext_sync <= sync_t;
+  end generate;
+
+  gen_no_lbuf : if not EXT_PORT generate
+    ext_q    <= (others => '0');
+    ext_sync <= '0';
+  end generate;
 
 end architecture;

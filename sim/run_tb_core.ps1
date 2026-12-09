@@ -5,6 +5,7 @@
 # Usage: ./sim/run_tb_core.ps1 [-RunMs 1000] [-SnapFrames 10] [-Disk0 <image.dsk>]
 #        [-Generics '-gTRACE_IO=true', ...]   (extra testbench generics)
 #        [-Sim nvc|ghdl] [-Rom <rom.bin>]   (another ROM than the monitor)
+#        [-Out <dir>]   (output folder, default sim/out; lets two runs go at once)
 # NVC is used when it is installed: about 7.5 times faster than GHDL's mcode
 # build on this design. Set $env:NVC to nvc.exe if it is not found.
 param(
@@ -13,11 +14,12 @@ param(
     [string]$Disk0 = '',
     [string[]]$Generics = @(),
     [string]$Sim = '',
-    [string]$Rom = ''
+    [string]$Rom = '',
+    [string]$Out = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$out  = Join-Path $PSScriptRoot 'out'
+$out  = if ($Out) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out) } else { Join-Path $PSScriptRoot 'out' }
 if ($Disk0) { $Disk0 = (Resolve-Path $Disk0).Path }
 New-Item -ItemType Directory -Force $out | Out-Null
 

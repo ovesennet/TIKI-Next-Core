@@ -36,11 +36,17 @@ entity tb_tiki100_core is
     KEY         : natural := 127;
     KEY_AT_MS   : natural := 0;
     KEY_MS      : natural := 100;
+    KEY_REPEAT_MS : natural := 0;    -- > 0: press the key again this often
+    KEY_COUNT   : natural := 1;      -- presses in all (with KEY_REPEAT_MS)
+    TRACE_VID_MS  : natural := 0;    -- > 0: from this time, log video register
+    TRACE_VID_LEN : natural := 2000; --   writes and interrupt acknowledges with
+                                     --   the beam position to out/vidtrace.txt
     -- Disk image for drive 0 ("" = no disk) and FDC command trace
     DISK0       : string  := "";
     TRACE_FDC   : boolean := true;
     -- Printer port sync cable (VSYNC/HSYNC on PIO port A)
-    PR_SYNC     : boolean := false
+    PR_SYNC     : boolean := false;
+    PR_HSYNC_LOW : boolean := true    -- printer port HSYNC polarity (core generic)
   );
 end entity;
 
@@ -106,6 +112,9 @@ begin
   pr_sync_s <= '1' when PR_SYNC else '0';
 
   dut : entity work.tiki100_core
+    generic map (
+      PR_HSYNC_LOW => PR_HSYNC_LOW
+    )
     port map (
       pr_sync     => pr_sync_s,
       clk         => clk,
@@ -197,7 +206,78 @@ begin
       wait for KEY_MS * 1 ms;
       keys(KEY mod 96) <= '0';
       report "Key " & integer'image(KEY) & " released" severity note;
+      for i in 2 to KEY_COUNT loop
+        exit when KEY_REPEAT_MS <= KEY_MS;
+        wait for (KEY_REPEAT_MS - KEY_MS) * 1 ms;
+        keys(KEY mod 96) <= '1';
+        wait for KEY_MS * 1 ms;
+        keys(KEY mod 96) <= '0';
+      end loop;
     end if;
+    wait;
+  end process;
+
+  -- Video register writes and interrupt acknowledges with the beam position
+  -- (generics TRACE_VID_MS, TRACE_VID_LEN). One line per event:
+  --   <ms> v<line> h<dot> OUT <port> <data> | IACK <vector> | SCR <scroll>
+  vid_trace : process
+    file f : text;
+    alias io_wr  is << signal .tb_tiki100_core.dut.io_wr  : std_logic >>;
+    alias iack   is << signal .tb_tiki100_core.dut.iack   : std_logic >>;
+    alias cpu_a  is << signal .tb_tiki100_core.dut.cpu_a  : std_logic_vector(15 downto 0) >>;
+    alias cpu_do is << signal .tb_tiki100_core.dut.cpu_do : std_logic_vector(7 downto 0) >>;
+    alias cpu_di is << signal .tb_tiki100_core.dut.cpu_di : std_logic_vector(7 downto 0) >>;
+    alias scr    is << signal .tb_tiki100_core.dut.ay_port_a : std_logic_vector(7 downto 0) >>;
+    alias hcnt   is << signal .tb_tiki100_core.dut.video.hcnt : unsigned(10 downto 0) >>;
+    alias vcnt   is << signal .tb_tiki100_core.dut.video.vcnt : unsigned(8 downto 0) >>;
+    alias pal    is << signal .tb_tiki100_core.dut.video.pal_flat : std_logic_vector(127 downto 0) >>;
+    variable l : line;
+    variable t_end : time;
+    procedure pos is
+    begin
+      write(l, now / 1 us);
+      write(l, string'(" v"));
+      write(l, to_integer(vcnt));
+      write(l, string'(" h"));
+      write(l, to_integer(hcnt));
+    end procedure;
+  begin
+    if TRACE_VID_MS = 0 then
+      wait;
+    end if;
+    file_open(f, "vidtrace.txt", write_mode);
+    wait for TRACE_VID_MS * 1 ms;
+    t_end := now + TRACE_VID_LEN * 1 ms;
+    while now < t_end loop
+      wait until rising_edge(io_wr) or rising_edge(iack) or scr'event or
+                 (vcnt'event and vcnt(5 downto 0) = 0 and vcnt(8) = '0');
+      if vcnt'event then
+        pos;                                       -- palette on lines 0, 64, 128, 192
+        write(l, string'(" PAL"));
+        for i in 0 to 15 loop
+          write(l, string'(" " & hex(pal(i * 8 + 7 downto i * 8))));
+        end loop;
+        writeline(f, l);
+      elsif rising_edge(io_wr) then
+        wait for 1 ns;
+        if cpu_a(7 downto 5) = "000" and cpu_a(4 downto 2) /= "000" and
+           cpu_a(4 downto 2) /= "100" then         -- 08-0F, 14-1F
+          pos;
+          write(l, string'(" OUT " & hex(cpu_a(7 downto 0)) & " " & hex(cpu_do)));
+          writeline(f, l);
+        end if;
+      elsif rising_edge(iack) then
+        wait for 1 ns;
+        pos;
+        write(l, string'(" IACK " & hex(cpu_di)));
+        writeline(f, l);
+      else
+        pos;
+        write(l, string'(" SCR " & hex(scr)));
+        writeline(f, l);
+      end if;
+    end loop;
+    file_close(f);
     wait;
   end process;
 

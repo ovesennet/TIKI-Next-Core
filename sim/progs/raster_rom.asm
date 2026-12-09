@@ -4,8 +4,8 @@
 ; raster_rom.asm - test ROM for tb_tiki100_core: the line interrupt of
 ; software/raster/raster.asm without TIKO. Runs from the ROM socket at reset
 ; (graphics RAM is all zero in simulation, so every pixel is palette entry
-; 0). The PIO interrupts at the end of each HSYNC (port A bit 1, from the
-; printer port sync); the routine writes colour = line counter + phase,
+; 0). The PIO interrupts at the start of each HSYNC (port A bit 1, /HSYNC
+; from the printer port sync, active low); the routine writes colour = line counter + phase,
 ; the counter held at 0 during VSYNC (bit 0), the phase one down per frame.
 ; Built by sim/run_tb_raster.ps1 with z88dk-z80asm.
 

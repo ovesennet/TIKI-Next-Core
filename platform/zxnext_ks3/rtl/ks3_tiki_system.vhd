@@ -39,10 +39,9 @@ entity ks3_tiki_system is
     hsync_n    : out   std_logic;
     vsync_n    : out   std_logic;
     ext_clk    : in    std_logic;
-    ext_addr   : in    std_logic_vector(13 downto 0);
-    ext_q      : out   std_logic_vector(15 downto 0);
-    ext_line   : in    std_logic_vector(7 downto 0);
-    ext_regs   : out   std_logic_vector(143 downto 0);
+    ext_addr   : in    std_logic_vector(10 downto 0);
+    ext_q      : out   std_logic_vector(7 downto 0);
+    ext_sync   : out   std_logic;
     audio      : out   unsigned(9 downto 0);         -- AY, 0-765
     drive_snd  : out   signed(15 downto 0);          -- floppy drive sounds
 
@@ -225,8 +224,7 @@ begin
       ext_clk     => ext_clk,
       ext_addr    => ext_addr,
       ext_q       => ext_q,
-      ext_line    => ext_line,
-      ext_regs    => ext_regs,
+      ext_sync    => ext_sync,
       audio       => audio,
       fd_size0    => size_a,
       fd_size1    => size_b,

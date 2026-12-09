@@ -2,7 +2,7 @@
 
 `RASTER.COM` is a small Tiki-100 program (Z80 assembly, runs under TIKO) that tests the Z80 PIO and the **printer port sync**, the way the Darklite demos ("Tiki Tiki Ta", "The Hollow") make their raster effects.
 
-On a real Tiki-100 those demos need a cable from the video expansion port to the printer port: VSYNC on PIO port A bit 0, HSYNC on bit 1. The core has it built in. Turn it on in the disk menu: **Settings → Printer port sync** (on by default).
+On a real Tiki-100 those demos need a cable from the video expansion port to the printer port: VSYNC on PIO port A bit 0 (active high), /HSYNC on bit 1 (active low). The core has it built in. Turn it on in the disk menu: **Settings → Printer port sync** (on by default).
 
 ## Running it
 
@@ -20,7 +20,7 @@ Any key returns to TIKO.
 The whole picture fills with 256 thin horizontal colour bands, one per line, rolling slowly upwards. Each line has its own colour.
 
 - The program clears the graphics RAM and selects 16-colour mode, so every pixel uses palette entry 0.
-- The PIO interrupts at the end of every HSYNC. It uses bit mode and watches bit 1 only: interrupt control word 97 and mask FD, as in "The Hollow".
+- The PIO interrupts at the start of every HSYNC (bit 1 goes low). It uses bit mode and watches bit 1 only: interrupt control word 97 and mask FD, as in "The Hollow".
 - The interrupt routine counts lines from VSYNC and writes a new colour to the colour register. Mode register bit 7 stays set, so palette entry 0 is rewritten at the end of every line.
 
 What can go wrong:

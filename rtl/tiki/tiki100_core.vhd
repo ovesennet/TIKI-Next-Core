@@ -11,8 +11,11 @@
 --   * Keyboard column reader (I/O 00-03) with the 4-bit column counter
 --   * AY-3-8912 sound generator (I/O 16 address, 17 data; ay8912) at 2 MHz;
 --     port A (register 14) is the vertical scroll. Mono audio out.
---   * Z80 CTC (I/O 18-1B, z80_ctc) at 2 MHz, wired as in MAME: TRG0/TRG1 =
---     the 2 MHz clock, TRG2 = ZC/TO0, TRG3 = ZC/TO2. It is the interrupt
+--   * Z80 CTC (I/O 18-1B, z80_ctc) on the 4 MHz CPU clock, as the technical
+--     handbook says and the MiSTer core does (MAME uses 2 MHz; Darklite's
+--     demos time their raster effects with a CTC timer and only fit in a
+--     frame at 4 MHz). TRG0/TRG1 = a 2 MHz clock, TRG2 = ZC/TO0, TRG3 =
+--     ZC/TO2, as in MAME. It is the interrupt
 --     source (mode 2 vectors); the monitor reads the keyboard in its
 --     interrupt routine, so without it no key is ever seen.
 --   * FD1767 floppy controller and two drives (I/O 10-13, tiki_fdc) at sector
@@ -54,7 +57,12 @@ use ieee.numeric_std.all;
 entity tiki100_core is
   generic (
     -- Add the external graphics read port (for tiki_video_hd)
-    EXT_VIDEO : boolean := false
+    EXT_VIDEO : boolean := false;
+    -- Printer port sync: HSYNC on PIO port A bit 1 active low (/HSYNC, as
+    -- the video expansion port gives it) or, false, active high
+    PR_HSYNC_LOW : boolean := true;
+    -- ... and delayed by this many dots (see the PIO section)
+    PR_HSYNC_DELAY : natural := 48
   );
   port (
     clk        : in  std_logic;
@@ -80,13 +88,12 @@ entity tiki100_core is
     hsync_n    : out std_logic;
     vsync_n    : out std_logic;
 
-    -- External graphics read port and line registers (EXT_VIDEO = true),
-    -- for drawing the picture at another timing (tiki_video_hd)
+    -- Line buffer of the video output and its frame sync (EXT_VIDEO =
+    -- true), for the locked line doubler tiki_video_hd
     ext_clk    : in  std_logic := '0';
-    ext_addr   : in  std_logic_vector(13 downto 0) := (others => '0');
-    ext_q      : out std_logic_vector(15 downto 0);
-    ext_line   : in  std_logic_vector(7 downto 0) := (others => '0');
-    ext_regs   : out std_logic_vector(143 downto 0);
+    ext_addr   : in  std_logic_vector(10 downto 0) := (others => '0');
+    ext_q      : out std_logic_vector(7 downto 0);
+    ext_sync   : out std_logic;
 
     -- Sound: the AY's three channels added, 0-765 (unsigned)
     audio      : out unsigned(9 downto 0);
@@ -196,11 +203,14 @@ architecture rtl of tiki100_core is
   signal pio_a       : std_logic_vector(1 downto 0);
   signal pio_dout    : std_logic_vector(7 downto 0);
   signal pio_pa_in   : std_logic_vector(7 downto 0);
+  signal pr_hs_dly   : std_logic_vector(PR_HSYNC_DELAY downto 0) := (others => '1');
   signal pio_int_n   : std_logic;
   signal pio_vector  : std_logic_vector(7 downto 0);
   signal pio_mine    : std_logic;
   signal iack        : std_logic;
   signal ce_ctc      : std_logic;
+  signal ce_2m       : std_logic;
+  signal trg_2m      : std_logic;
   signal ce_half     : std_logic := '0';
   signal io_wr_d     : std_logic := '0';
   signal wr_data     : std_logic_vector(7 downto 0) := (others => '0');
@@ -380,7 +390,9 @@ begin
     end if;
   end process;
 
-  ce_ctc    <= ce_cpu and ce_half;
+  ce_2m     <= ce_cpu and ce_half;
+  ce_ctc    <= ce_cpu;                 -- the CTC runs on the CPU clock
+  trg_2m    <= ce_half;                -- TRG0/1: every other CTC clock = 2 MHz
   ctc_ch    <= wr_addr(1 downto 0) when ctc_wr = '1' else cpu_a(1 downto 0);
   ctc_wr    <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 2) = "000110" else '0';
   iack      <= not m1_n and not iorq_n;
@@ -403,7 +415,7 @@ begin
       ack_mine => ctc_mine,
       fetch   => fetch_end,
       fetch_d => fetch_data,
-      trg     => ctc_zc(2) & ctc_zc(0) & "11",
+      trg     => ctc_zc(2) & ctc_zc(0) & trg_2m & trg_2m,
       zc      => ctc_zc
     );
 
@@ -416,7 +428,39 @@ begin
 
   pio_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 2) = "000010" else '0';
   pio_a  <= wr_addr(1 downto 0) when pio_wr = '1' else cpu_a(1 downto 0);
-  pio_pa_in <= "111111" & not hsync_n & not vsync_n when pr_sync = '1' else x"FF";
+  -- Printer port sync: the cable from the video expansion port (sheet 5:
+  -- pin 27 VSYNC, pin 16 /HSYNC) to the printer port. VSYNC is active high,
+  -- HSYNC active low, so "The Hollow" (interrupt word 97, mask FD: bit 1
+  -- low) interrupts at the START of HSYNC. (Until 8 December 2026 HSYNC was
+  -- active high here, as in the MiSTer core: the interrupt came at the end of
+  -- HSYNC, 96 dots late, and the demo's mode writes landed in the picture.)
+  --
+  -- The HSYNC to the PIO is delayed by PR_HSYNC_DELAY dots, calibrated with
+  -- "The Hollow" (9 December 2026): the demo switches the mode register to
+  -- "hold" about 205 dots after its HSYNC interrupt, and on the real machine
+  -- that write must land in the left border (dots 0 to about 110) both in
+  -- the cube part (later: short lines at the left edge) and in the tunnel
+  -- part (earlier: the held colour comes from the blanking, and the bands
+  -- above and below flash). Without a delay it lands at dots 11-31 in the
+  -- cube part and 1262-32 in the tunnel part, so the real path from HSYNC to
+  -- the write is about 20-75 dots longer than in this model; 48 is the
+  -- middle. Where the difference comes from (PIO, interrupt acknowledge or
+  -- the expansion port's /HSYNC) is not known.
+  pr_hs_dly(0) <= hsync_n;
+  gen_hs_dly : for i in 1 to PR_HSYNC_DELAY generate
+    process (clk)
+    begin
+      if rising_edge(clk) then
+        if ce_pix = '1' then
+          pr_hs_dly(i) <= pr_hs_dly(i - 1);
+        end if;
+      end if;
+    end process;
+  end generate;
+
+  pio_pa_in <= x"FF" when pr_sync = '0' else
+               "111111" & pr_hs_dly(PR_HSYNC_DELAY) & not vsync_n when PR_HSYNC_LOW else
+               "111111" & not pr_hs_dly(PR_HSYNC_DELAY) & not vsync_n;
 
   pio : entity work.z80_pio
     port map (
@@ -585,8 +629,7 @@ begin
       ext_clk  => ext_clk,
       ext_addr => ext_addr,
       ext_q    => ext_q,
-      ext_line => ext_line,
-      ext_regs => ext_regs,
+      ext_sync => ext_sync,
       swclk    => swclk
     );
 
@@ -601,7 +644,7 @@ begin
     port map (
       clk     => clk,
       reset   => reset,
-      ce      => ce_ctc,              -- 2 MHz (MAME: 8 MHz / 4)
+      ce      => ce_2m,               -- 2 MHz (MAME: 8 MHz / 4)
       addr_wr => ay_addr_wr,
       data_wr => ay_data_wr,
       din     => wr_data,

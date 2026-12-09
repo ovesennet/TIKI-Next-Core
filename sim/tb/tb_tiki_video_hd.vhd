@@ -3,25 +3,23 @@
 -- ============================================================================
 -- tb_tiki_video_hd.vhd  -  Self-checking testbench for tiki_video_hd
 --
--- tiki_video (20 MHz, with the external read port) holds graphics RAM and the
--- registers. tiki_video_hd draws from it on its own pixel clock.
---
--- Generic FMT picks the output format: 576 = 1440 x 576 (54 MHz, the KS3
--- setting) or 720 = 1280 x 720 (74.25 MHz).
+-- tiki_video (20 MHz, with the external line buffer) draws the picture;
+-- tiki_video_hd doubles its lines at 1440 x 576 on its own pixel clock,
+-- 54.0625 MHz as on the KS3 (1730 pixels per line = 32 us, 624 lines), and
+-- must lock to the Tiki frame and stay locked (checked on every frame).
 --
 -- Same set-up as tb_tiki_video (test palette loaded through the registers,
 -- colour bars + pseudo-random bytes in graphics RAM). Then whole 1280 x 720
 -- frames are captured in each mode, and every pixel is compared with the
--- MAME-based reference model:
+-- MAME-based reference model (the Tiki's own output, line for line):
 --   * inside the picture (X0..X0+1023, Y0..Y0+PIC_LINES-1): the Tiki dot
 --     (x - X0, floor((y - Y0) * 256 / PIC_LINES))
 --   * outside: black
--- The generic PIC_LINES (e.g. 512 = every line twice, 720 = fill a 720p
--- frame) is passed on to the DUT; run_tb_video_hd.ps1 runs several set-ups. With FRAME = true
--- the outermost picture pixels must be white (x"FF") instead.
+-- PIC_LINES = 512 (every line twice). With FRAME = true the outermost
+-- picture pixels must be white (x"FF") instead.
 -- Modes 11, 01 and 10, mode 11 again with scroll = 37, and mode 00 (hold,
 -- the whole picture a single colour). The 16-colour frame is also written to
--- tiki<FMT>_<PIC_LINES>[_frame]_16c.ppm.
+-- tiki576_512[_frame]_16c.ppm.
 -- Last, raster bars: in mode 11 a process writes the colour register on
 -- every Tiki line (at HSYNC, palette entry 0 rewritten at each line end),
 -- so entry 0 has another colour on each line; the output must show each
@@ -37,24 +35,19 @@ use std.textio.all;
 
 entity tb_tiki_video_hd is
   generic (
-    FMT       : natural := 576;   -- 576 or 720
-    PIC_LINES : natural := 512;
     FRAME     : boolean := false
   );
 end entity;
 
 architecture sim of tb_tiki_video_hd is
 
-  function sel(a576, a720 : natural) return natural is
-  begin
-    if FMT = 720 then return a720; else return a576; end if;
-  end function;
-
-  constant W       : natural := sel(1440, 1280);
-  constant H       : natural := sel(576, 720);
-  constant X0      : natural := sel(208, 128);
+  constant FMT       : natural := 576;
+  constant PIC_LINES : natural := 512;
+  constant W       : natural := 1440;
+  constant H       : natural := 576;
+  constant X0      : natural := 208;
   constant Y0      : natural := (H - PIC_LINES) / 2;
-  constant HD_HALF : time    := sel(9259, 6734) * 1 ps;   -- 54 / 74.25 MHz
+  constant HD_HALF : time    := 9248555 fs;               -- 54.0625 MHz
 
   signal clk      : std_logic := '0';    -- Tiki, 20 MHz
   signal clk_hd   : std_logic := '0';    -- pixel clock
@@ -77,10 +70,11 @@ architecture sim of tb_tiki_video_hd is
   signal t_hsync_n : std_logic;
   signal scroll   : std_logic_vector(7 downto 0) := (others => '0');
 
-  signal ext_addr : std_logic_vector(13 downto 0);
-  signal ext_q    : std_logic_vector(15 downto 0);
-  signal ext_line : std_logic_vector(7 downto 0);
-  signal ext_regs : std_logic_vector(143 downto 0);
+  signal ext_addr : std_logic_vector(10 downto 0);
+  signal ext_q    : std_logic_vector(7 downto 0);
+  signal ext_sync : std_logic;
+  signal locked   : std_logic;
+  signal relocks  : natural := 0;
 
   signal rgb      : std_logic_vector(7 downto 0);
   signal de       : std_logic;
@@ -163,7 +157,17 @@ begin
       scroll => scroll,
       rgb => open, de => open, hsync_n => t_hsync_n, vsync_n => open,
       ext_clk => clk_hd, ext_addr => ext_addr, ext_q => ext_q,
-      ext_line => ext_line, ext_regs => ext_regs);
+      ext_sync => ext_sync);
+
+  -- count the times the lock is lost after it was first reached
+  lockmon : process
+  begin
+    wait until rising_edge(locked);
+    loop
+      wait until falling_edge(locked);
+      relocks <= relocks + 1;
+    end loop;
+  end process;
 
   io_addr <= "10100" when raster = '1' else s_addr;
   io_din  <= r_din   when raster = '1' else s_din;
@@ -187,21 +191,11 @@ begin
   end process;
 
   dut : entity work.tiki_video_hd
-    generic map (
-      H_VIS   => W,
-      H_FP    => sel(24, 440),
-      H_SYNC  => sel(128, 40),
-      H_TOTAL => sel(1728, 1980),
-      V_VIS   => H,
-      V_FP    => 5,
-      V_SYNC  => 5,
-      V_TOTAL => sel(625, 750),
-      X0 => X0, PIC_LINES => PIC_LINES, FRAME => FRAME)
+    generic map (X0 => X0, FRAME => FRAME)
     port map (
       clk => clk_hd, reset => reset,
-      ram_addr => ext_addr, ram_q => ext_q,
-      line_addr => ext_line, line_regs => ext_regs,
-      rgb => rgb, de => de, hsync => hsync, vsync => vsync);
+      buf_addr => ext_addr, buf_q => ext_q, sync => ext_sync,
+      rgb => rgb, de => de, hsync => hsync, vsync => vsync, locked => locked);
 
   stim : process
     procedure io_write(a : natural; d : natural) is
@@ -331,6 +325,14 @@ begin
     capture(3, 37, "16c_scroll", false, errors);
     capture(0, 0,  "hold",       false, errors);
     capture(3, 0,  "raster",     false, errors, true);
+
+    if locked /= '1' or relocks /= 0 then
+      report "lock: locked = " & std_logic'image(locked) & ", lost " &
+             integer'image(relocks) & " times" severity error;
+      errors := errors + 1;
+    else
+      report "lock: locked, never lost";
+    end if;
 
     running <= false;
     if errors = 0 then
