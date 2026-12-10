@@ -44,8 +44,9 @@
 -- key help page. osd_text draws the helper's text window over the HDMI/VGA
 -- picture.
 --
--- Sound: the AY-3-8912 (mono) through a delta-sigma DAC to both channels of
--- the audio jack and to the internal speaker.
+-- Sound: the AY-3-8912 (mono) through a low-pass and a return-to-zero
+-- delta-sigma DAC to both channels of the audio jack and to the internal
+-- speaker.
 --
 -- HDMI audio: the same sound, 48 kHz on both channels (hdmi_tx data islands).
 -- Floppy drive sounds (drive_sound, samples in SRAM from DRIVESND.BIN) are
@@ -149,6 +150,9 @@ architecture rtl of tiki100_top_ks3 is
   signal mix_dac    : unsigned(11 downto 0) := (others => '0');
   signal mix_hdmi   : signed(15 downto 0) := (others => '0');
   signal audio_bit  : std_logic;
+  -- low-pass in front of the DAC: two one-pole stages, 6 fraction bits
+  signal lp_cnt     : natural range 0 to 19 := 0;
+  signal lp1, lp2   : signed(19 downto 0) := (others => '0');  -- 0..4095 x 64
   -- HDMI audio: a sample handshake from clk_pix (48 kHz) to clk_sys and back
   signal aud_tick, aud_valid : std_logic := '0';
   signal aud_req, aud_ack    : std_logic := '0';   -- toggles
@@ -450,12 +454,35 @@ begin
   -- the internal speaker
   ---------------------------------------------------------------------------
   dac : entity work.sigma_delta_dac
-    generic map (WIDTH => 12)
-    port map (clk => clk_sys, reset => sys_rst, din => mix_dac, dout => audio_bit);
+    generic map (WIDTH => 12, CELL => 4)   -- return-to-zero, 5 MHz bit rate
+    port map (clk => clk_sys, reset => sys_rst, din => unsigned(lp2(17 downto 6)), dout => audio_bit);
+
+  -- Low-pass for the jack: two one-pole stages, y += (x - y) / 8, at 1 MHz
+  -- (every 20 clocks), each about 20 kHz, together -3 dB at about 13 kHz,
+  -- -20 dB at 60 kHz and -32 dB at 125 kHz. The AY's noise at the shortest
+  -- periods (the drums in "The Hollow") has most of its energy far above
+  -- hearing; unfiltered it reached the TV's line input and came out as
+  -- distortion (9 December 2026). HDMI needs no filter: the TV keeps only
+  -- what is below 24 kHz.
+  process (clk_sys)
+  begin
+    if rising_edge(clk_sys) then
+      if lp_cnt = 19 then
+        lp_cnt <= 0;
+        lp1 <= lp1 + shift_right(signed("00" & mix_dac & "000000") - lp1, 3);
+        lp2 <= lp2 + shift_right(lp1 - lp2, 3);
+      else
+        lp_cnt <= lp_cnt + 1;
+      end if;
+    end if;
+  end process;
 
   -- the mix, as the MiSTer core scales it: AY (0-765) x 4, plus the drive
-  -- sound (peak 16000) / 32, about +-500, plus 512, for the 12-bit DAC;
-  -- for HDMI the AY around 0 x 32 plus the drive sound / 4
+  -- sound (peak 16000) / 32, about +-500, plus 512, for the 12-bit DAC
+  -- (3/4 of it reaches the pin: return-to-zero cells of 4 clocks);
+  -- for HDMI the AY around 0 x 32 plus the drive sound / 4.
+  -- (9 December 2026: half this level, centred at mid-scale, made the
+  -- distortion worse; see sigma_delta_dac.)
   process (clk_sys)
   begin
     if rising_edge(clk_sys) then
