@@ -38,7 +38,8 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | 🔶 | Floppy | FD1767 controller at sector level with disk images; boots TIKO in simulation |
 | 🔶 | Floppy (disk images from SD card) | Helper CPU reads FAT from the SD card and mounts `TIKI100/A.DSK` / `B.DSK`; TIKO boots and runs on the board. Writes go back into the `.dsk` file 1 s after the last write; works on the board (files created, renamed and deleted in TIKO). On-screen disk menu (DRIVE side button or F12) to choose images from either card, eject, write protect, reset; works on the board. Key help page (NMI side button or F11); works on the board |
 | 🔶 | Hard disk | WD1010 hard disk card on ports 20-27, two 8 MB images served sector by sector from the SD card by the helper; disk menu entries for hard disks 0 and 1. TIKO boots from a hard disk image; works on the board (7 December 2026) |
-| ⬜ | Serial/parallel, display options, MiSTer port | |
+| 🔶 | Serial | Z80 DART written and checked in simulation; on the Next, serial port A goes to the ESP Wi-Fi module at 115200 baud, whatever rate the Tiki software sets. Test program `software/serterm`: `AT` gives `OK` on the board (10 December 2026). Modem emulation for BBSs is planned |
+| ⬜ | Display options, MiSTer port | |
 
 Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)
 
@@ -106,7 +107,7 @@ Details: [platform/zxnext_ks3/README.md](platform/zxnext_ks3/README.md)
 | [`rtl/third_party/`](rtl/third_party/) | Reused code (T80, AY …) under its own licences |
 | [`platform/zxnext_ks3/`](platform/zxnext_ks3/) | Top level, pins, build and SD card files for the Next KS3 |
 | [`sim/`](sim/) | Testbenches and run scripts |
-| [`software/`](software/) | Tiki-100 programs for testing the core: [`gfxtest`](software/gfxtest/) (graphics mode test) and [`raster`](software/raster/) (printer port sync and PIO line interrupts), each on a floppy image |
+| [`software/`](software/) | Tiki-100 programs for testing the core: [`gfxtest`](software/gfxtest/) (graphics mode test) [`raster`](software/raster/) (printer port sync and PIO line interrupts) and [`serterm`](software/serterm/) (terminal on serial port A, the ESP Wi-Fi module on the Next), each on a floppy image |
 | [`tools/`](tools/) | Helper scripts (PROM decoder, image conversion) |
 | [`docs/`](docs/) | Plan, research and hardware documentation |
 | [`img/`](img/) | Photos of a real Tiki-100 (source for the cores-menu picture) |

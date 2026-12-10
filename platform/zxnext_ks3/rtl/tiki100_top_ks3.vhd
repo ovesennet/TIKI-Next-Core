@@ -102,6 +102,11 @@ entity tiki100_top_ks3 is
     sd_mosi_o     : out   std_logic;
     sd_miso_i     : in    std_logic;
 
+    -- ESP Wi-Fi module UART: the Tiki's serial port A (ks3_esp_uart)
+    esp_tx_o      : out   std_logic;
+    esp_rx_i      : in    std_logic;
+    esp_cts_n_o   : out   std_logic;
+
     -- Kept inactive
     flash_cs_n_o  : out   std_logic;
     keyb_row_o    : out   std_logic_vector(7 downto 0);
@@ -118,6 +123,8 @@ entity tiki100_top_ks3 is
 end entity;
 
 architecture rtl of tiki100_top_ks3 is
+  signal sera_tx_data, sera_rx_data : std_logic_vector(7 downto 0);
+  signal sera_tx_done, sera_rx_valid, sera_rx_ready : std_logic;
 
   -- clocks
   signal pll_fb, pll_clk0, pll_locked     : std_logic;
@@ -264,6 +271,20 @@ begin
   ---------------------------------------------------------------------------
   -- The Tiki-100 with the helper CPU, SRAM and SD card
   ---------------------------------------------------------------------------
+  esp : entity work.ks3_esp_uart
+    port map (
+      clk       => clk_sys,
+      reset     => sys_rst,
+      tx_data   => sera_tx_data,
+      tx_done   => sera_tx_done,
+      rx_data   => sera_rx_data,
+      rx_valid  => sera_rx_valid,
+      rx_ready  => sera_rx_ready,
+      esp_tx    => esp_tx_o,
+      esp_rx    => esp_rx_i,
+      esp_cts_n => esp_cts_n_o
+    );
+
   system : entity work.ks3_tiki_system
     generic map (ROM_PAGE => ROM_PAGE)
     port map (
@@ -281,6 +302,11 @@ begin
       ext_sync   => ext_sync,
       audio      => audio,
       drive_snd  => drive_snd,
+      sera_tx_data  => sera_tx_data,
+      sera_tx_done  => sera_tx_done,
+      sera_rx_data  => sera_rx_data,
+      sera_rx_valid => sera_rx_valid,
+      sera_rx_ready => sera_rx_ready,
       ram_addr   => ram_addr_o,
       ram_data   => ram_data_io,
       ram_cs_n   => ram_cs_n_o,

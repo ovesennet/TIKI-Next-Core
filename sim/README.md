@@ -79,6 +79,16 @@ Self-checking, a few seconds. Checks: input mode after reset, mode 0 (read gives
 
 **Result (8 December 2026):** all checks pass.
 
+## `tb_z80_dart` – the DART
+
+```powershell
+./sim/run_tb_dart.ps1
+```
+
+Self-checking, a few seconds. Both channels looped back (TxD → RxD), all clock pins on one strobe. Checks: state after reset; 8N1 at x16 (the character comes back, RR0 D0 until read, a 00 is 9 bit times low on TxD); 7E1 (unused bit 7 reads 1), and a parity error when channel B sends 7O1 into it, cleared by error reset; 8N2 at x64 and x1; the three-character FIFO and overrun (RR1 D5; the fourth character overwrites the newest); interrupts with "status affects vector": A receive (4C, a second waiting character interrupts again after RETI), A transmit (48, cleared by "reset Tx interrupt pending"), B ext/status on CTS (42, RR0 latched until "reset ext/status"), priority A receive over B transmit, RR2 (46 with nothing pending), interrupt on first character only; `iei` and `up_req`; the byte port (one character per character time, none taken while the FIFO is full, `ext_tx_done` for each byte sent).
+
+**Result (10 December 2026):** all checks pass. A separate scratch test ran the DART's byte port through `ks3_esp_uart` with the ESP's TX looped to its RX: `AT` CR LF came back unchanged.
+
 ## `run_tb_raster.ps1` – printer port sync, end to end
 
 ```powershell

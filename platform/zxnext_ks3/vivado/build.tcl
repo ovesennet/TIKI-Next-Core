@@ -49,6 +49,7 @@ switch -- $top {
       lappend sources93 [file join $root rtl third_party t80 $f.vhd]
     }
     lappend sources [file join $root rtl common z80_ctc.vhd]
+    lappend sources [file join $root rtl common z80_dart.vhd]
     lappend sources [file join $root rtl common z80_pio.vhd]
     lappend sources [file join $root rtl common ay8912.vhd]
     lappend sources [file join $root rtl common sigma_delta_dac.vhd]
@@ -68,6 +69,7 @@ switch -- $top {
     lappend sources [file join $plat rtl ks3_sram.vhd]
     lappend sources [file join $plat rtl ks3_helper.vhd]
     lappend sources [file join $plat rtl ks3_tiki_system.vhd]
+    lappend sources [file join $plat rtl ks3_esp_uart.vhd]
     lappend sources [file join $plat rtl tiki100_top_ks3.vhd]
     lappend xdcs [file join $plat constraints tiki100_top_ks3.xdc]
   }

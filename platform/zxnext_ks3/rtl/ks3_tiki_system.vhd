@@ -45,6 +45,13 @@ entity ks3_tiki_system is
     audio      : out   unsigned(9 downto 0);         -- AY, 0-765
     drive_snd  : out   signed(15 downto 0);          -- floppy drive sounds
 
+    -- serial channel A, whole characters (to ks3_esp_uart)
+    sera_tx_data  : out std_logic_vector(7 downto 0);
+    sera_tx_done  : out std_logic;
+    sera_rx_data  : in  std_logic_vector(7 downto 0) := (others => '0');
+    sera_rx_valid : in  std_logic := '0';
+    sera_rx_ready : out std_logic;
+
     -- SRAM
     ram_addr   : out   std_logic_vector(20 downto 0);
     ram_data   : inout std_logic_vector(15 downto 0);
@@ -226,6 +233,16 @@ begin
       ext_q       => ext_q,
       ext_sync    => ext_sync,
       audio       => audio,
+      -- channel A: the ESP, always "connected" (CTS and DCD active)
+      sera_txd      => open,
+      sera_cts_n    => '0',
+      sera_dcd_n    => '0',
+      sera_ext      => '1',
+      sera_rx_data  => sera_rx_data,
+      sera_rx_valid => sera_rx_valid,
+      sera_rx_ready => sera_rx_ready,
+      sera_tx_data  => sera_tx_data,
+      sera_tx_done  => sera_tx_done,
       fd_size0    => size_a,
       fd_size1    => size_b,
       fd_base0    => std_logic_vector(to_unsigned(BASE_A, 22)),

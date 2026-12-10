@@ -34,16 +34,17 @@
 --     CPU's turn in SWCLK's 800 ns period has passed (VIWT). Off with
 --     waits = '0'.
 --
---   * Z80 PIO (I/O 08-0B, z80_pio), after the CTC in the interrupt daisy
+--   * Z80 DART (I/O 04-07, z80_dart), between the CTC and the PIO in the
+--     interrupt daisy chain, clocked by CTC ZC/TO0 (channel A) and ZC/TO1
+--     (channel B). Channel A comes out as the sera_* ports (pins or whole
+--     characters); channel B has nothing connected.
+--
+--   * Z80 PIO (I/O 08-0B, z80_pio), after the DART in the interrupt daisy
 --     chain. Port A is the printer port's data lines, port B the printer
 --     status and cassette lines; nothing is connected to them except, with
 --     pr_sync = '1', the "printer port sync" cable that the Darklite demos
---     need: VSYNC on port A bit 0 and HSYNC on bit 1, both active high (as
---     in the MiSTer core's "Printer port sync" option). Unconnected lines
---     read 1.
---
--- Not implemented yet (reads return FF, writes are ignored):
---   DART (04-07).
+--     need: VSYNC on port A bit 0 (active high) and /HSYNC on bit 1 (active
+--     low, delayed; see the PIO section). Unconnected lines read 1.
 --
 -- All writes are level-sensitive while WR_n is low, which is harmless for
 -- RAM and registers and avoids depending on exactly when the T80 drives its
@@ -97,6 +98,22 @@ entity tiki100_core is
 
     -- Sound: the AY's three channels added, 0-765 (unsigned)
     audio      : out unsigned(9 downto 0);
+
+    -- Serial channel A (DART, the Tiki's RS-232 port A). Either the TxD /
+    -- RxD pins, or with sera_ext = '1' whole characters (see z80_dart: the
+    -- receiver takes at most one per character time at the programmed
+    -- rate). sera_cts_n / sera_dcd_n: '1' = no cable (as on the board with
+    -- nothing connected).
+    sera_txd      : out std_logic;
+    sera_rxd      : in  std_logic := '1';
+    sera_cts_n    : in  std_logic := '1';
+    sera_dcd_n    : in  std_logic := '1';
+    sera_ext      : in  std_logic := '0';
+    sera_rx_data  : in  std_logic_vector(7 downto 0) := (others => '0');
+    sera_rx_valid : in  std_logic := '0';
+    sera_rx_ready : out std_logic;
+    sera_tx_data  : out std_logic_vector(7 downto 0);
+    sera_tx_done  : out std_logic;
 
     -- Floppy disk images (see tiki_fdc). fd_size* = image size in bytes,
     -- 0 = no disk; fd_base* = where the image starts in the image memory.
@@ -207,6 +224,13 @@ architecture rtl of tiki100_core is
   signal pio_int_n   : std_logic;
   signal pio_vector  : std_logic_vector(7 downto 0);
   signal pio_mine    : std_logic;
+  signal dart_wr, dart_rd : std_logic;
+  signal dart_a      : std_logic_vector(1 downto 0);
+  signal dart_dout   : std_logic_vector(7 downto 0);
+  signal dart_int_n  : std_logic;
+  signal dart_ieo    : std_logic;
+  signal dart_vector : std_logic_vector(7 downto 0);
+  signal dart_mine   : std_logic;
   signal iack        : std_logic;
   signal ce_ctc      : std_logic;
   signal ce_2m       : std_logic;
@@ -419,7 +443,59 @@ begin
       zc      => ctc_zc
     );
 
-  int_n <= ctc_int_n and pio_int_n;
+  int_n <= ctc_int_n and dart_int_n and pio_int_n;
+
+  ---------------------------------------------------------------------------
+  -- DART (04-07): A0 = channel B, A1 = control (MAME: cd_ba). In the daisy
+  -- chain between the CTC and the PIO. Clocks as in MAME: CTC ZC/TO0 (BAR0)
+  -- is RxCA and TxCA (the board's switch ST can also give TxCA from ZC/TO2;
+  -- not modelled), ZC/TO1 is RxTxCB. Channel B has nothing connected.
+  ---------------------------------------------------------------------------
+
+  dart_wr <= '1' when io_wr_d = '1' and io_wr = '0' and wr_addr(7 downto 2) = "000001" else '0';
+  dart_rd <= '1' when io_rd_d = '1' and io_rd = '0' and rd_addr(7 downto 2) = "000001" else '0';
+  dart_a  <= wr_addr(1 downto 0) when dart_wr = '1' else
+             rd_addr(1 downto 0) when dart_rd = '1' else cpu_a(1 downto 0);
+
+  dart : entity work.z80_dart
+    port map (
+      clk      => clk,
+      reset    => reset,
+      ba       => dart_a(0),
+      cd       => dart_a(1),
+      wr       => dart_wr,
+      rd       => dart_rd,
+      din      => wr_data,
+      dout     => dart_dout,
+      txca     => ctc_zc(0),
+      rxca     => ctc_zc(0),
+      txda     => sera_txd,
+      rxda     => sera_rxd,
+      rtsa_n   => open,
+      dtra_n   => open,
+      ctsa_n   => sera_cts_n,
+      dcda_n   => sera_dcd_n,
+      txcb     => ctc_zc(1),
+      rxcb     => ctc_zc(1),
+      txdb     => open,
+      rtsb_n   => open,
+      dtrb_n   => open,
+      exta          => sera_ext,
+      exta_rx_data  => sera_rx_data,
+      exta_rx_valid => sera_rx_valid,
+      exta_rx_ready => sera_rx_ready,
+      exta_tx_data  => sera_tx_data,
+      exta_tx_done  => sera_tx_done,
+      int_n    => dart_int_n,
+      iei      => ctc_ieo,
+      ieo      => dart_ieo,
+      up_req   => not ctc_int_n,
+      iack     => iack,
+      vector   => dart_vector,
+      ack_mine => dart_mine,
+      fetch    => fetch_end,
+      fetch_d  => fetch_data
+    );
 
   ---------------------------------------------------------------------------
   -- PIO (08-0B): A0 = port B, A1 = control. Each write is passed on once,
@@ -478,9 +554,9 @@ begin
       pb_out   => open,
       pb_dir   => open,
       int_n    => pio_int_n,
-      iei      => ctc_ieo,
+      iei      => dart_ieo,
       ieo      => open,
-      up_req   => not ctc_int_n,
+      up_req   => not (ctc_int_n and dart_int_n),
       iack     => iack,
       vector   => pio_vector,
       ack_mine => pio_mine,
@@ -721,6 +797,8 @@ begin
     elsif iack = '1' then
       if pio_mine = '1' then                         -- interrupt acknowledge
         cpu_di <= pio_vector;
+      elsif dart_mine = '1' then
+        cpu_di <= dart_vector;
       else
         cpu_di <= ctc_vector;
       end if;
@@ -732,6 +810,8 @@ begin
           cpu_di <= ctc_dout;
         when "010" =>
           cpu_di <= pio_dout;
+        when "001" =>
+          cpu_di <= dart_dout;
         when "100" =>
           cpu_di <= fdc_dout;
         when "000" =>
