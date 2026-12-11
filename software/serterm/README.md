@@ -23,19 +23,39 @@ serterm
 
 The start-up text shows `(C) 2026 ARCTIC RETRO`. `serterm -h` (also `-help` or `/?`) lists the main modem commands and returns to TIKO without starting the terminal.
 
-Then type `AT` and RETUR; the modem answers `OK`. To call a BBS:
-
-```
-ATDT telehack.com
-```
-
-(port 23 if none is given; `ATDT host:port` for others). Many BBSs on other ports are Commodore 64 boards sending PETSCII, which looks garbled on the Tiki; telehack.com is plain ASCII.
+Then type `AT` and RETUR; the modem answers `OK`. To call a BBS, `ATDT host:port` (port 23 if none is given), for example `ATDT telehack.com`; see [Calling a BBS](#calling-a-bbs-telehackcom-step-by-step) below.
 
 `CONNECT` means you are online. One second's pause, `+++` and another pause bring back the modem's commands (`OK`); `ATH` hangs up. Commands starting with `AT+` go to the ESP itself, for example `AT+GMR` (firmware version), `AT+CWLAP` (networks in range), `AT+CWJAP="network","password"` (join a network) and `AT+CIFSR` (the IP address). All commands: [firmware/modem/README.md](../../firmware/modem/README.md).
 
-BRYT (Esc on a PS/2 keyboard) or CTRL-C returns to TIKO. Tried on the board (10 December 2026, before the modem emulation, talking to the ESP directly): `AT` gives `OK`, BRYT leaves the program. With the first modem build, `AT`, `AT+CIFSR` and `AT+CWJAP?` worked but every `ATDT` gave `NO CARRIER` (the LF problem below); the fix is not yet tried on the board.
+BRYT (Esc on a PS/2 keyboard) or CTRL-C returns to TIKO. Tried on the board: before the modem emulation (10 December 2026) `AT` gave `OK` from the ESP directly and BRYT left the program. With the first modem build, `AT`, `AT+CIFSR` and `AT+CWJAP?` worked but every `ATDT` gave `NO CARRIER` (the LF problem below). With the fix, telehack.com connects and works (10–11 December 2026).
 
-ANSI / VT100 escape sequences from the BBS (colours, cursor movement, the `ESC [6n` screen-size question) are dropped, so they no longer show up as text (`ESC [` showed as `Æ` with the Norwegian character set). They are not carried out either: a screen that redraws in place, like telehack's `starwars`, scrolls instead. SERTERM cannot send Esc (BRYT quits). Telehack worked on the board (10 December 2026) before the filter; the filter itself is not yet tried on the board.
+ANSI / VT100 escape sequences from the BBS (colours, cursor movement, the `ESC [6n` screen-size question) are dropped, so they no longer show up as text (`ESC [` showed as `Æ` with the Norwegian character set). They are not carried out either: a screen that redraws in place, like telehack's `starwars`, scrolls instead. SERTERM cannot send Esc (BRYT quits). If text from a BBS goes missing during long animations or listings, the ESP's old firmware is the cause; see [Better BBS support](../../firmware/modem/README.md#better-bbs-support-updating-the-esps-firmware) for updating it. On the board (11 December 2026) the filter removed the stray codes from Telehack's prompt.
+
+## Calling a BBS: telehack.com, step by step
+
+[Telehack](https://telehack.com) is a good first call: it is plain ASCII (no Commodore PETSCII), answers on the standard telnet port 23, and has worked from the Tiki core on the board (11 December 2026, version 0.9.0).
+
+1. **Start SERTERM.** Boot TIKO, put `serterm.dsk` in drive B (disk menu: DRIVE side button or F12) and type `b:` and `serterm`.
+2. **Check the modem.** Type `AT` and RETUR; the answer is `OK`. `ATI` shows the modem's name and the core version.
+3. **Check the network.** `AT+CIFSR` shows the Wi-Fi module's IP address, for example `+CIFSR:STAIP,"10.0.0.50"`. If it shows `0.0.0.0`, join your network first with `AT+CWJAP="network","password"` (or use the Next's own Wi-Fi setup in NextZXOS); the module remembers it.
+4. **Dial.** Type:
+
+   ```
+   ATDT telehack.com
+   ```
+
+   After a second or two the modem answers `CONNECT`, and Telehack shows its welcome text and a list of commands, ending in a `.` prompt. Without a port the modem uses 23; for other BBSs give it as `ATDT host:port`.
+5. **Use it.** Everything you type now goes to Telehack. Try `help`, `cal`, `eliza`, `figlet hello` or `starwars`. `newuser` creates an account; `login` logs in.
+6. **Leave.** Type `exit` (Telehack's own command), or hang up yourself: wait one second, type `+++`, wait one second (the modem answers `OK`), then `ATH`. When the other end hangs up, the modem says `NO CARRIER`. `ATO` instead of `ATH` goes back online.
+7. **Quit SERTERM** with BRYT (Esc on a PS/2 keyboard) or CTRL-C.
+
+What to expect:
+
+- **CTRL-C quits SERTERM**, so it cannot be sent to Telehack to stop a command (Telehack suggests control-C). Let the command finish, or hang up with `+++` and `ATH`.
+- Colour and cursor codes are dropped, so animations such as `starwars` scroll instead of redrawing in place.
+- With the Next's original ESP firmware (AT 1.2.0.0), a long continuous stream such as `starwars` can still lose text after a while; see [Better BBS support](../../firmware/modem/README.md#better-bbs-support-updating-the-esps-firmware).
+- `NO CARRIER` straight after dialling: the host was not found, is down, or refused the connection (see [What can go wrong](#what-can-go-wrong)).
+- Many BBSs on ports such as 6400 or 6510 are Commodore 64 boards. They connect, but their PETSCII graphics look garbled on the Tiki.
 
 ## How it works
 
