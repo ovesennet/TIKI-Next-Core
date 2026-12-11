@@ -103,11 +103,12 @@ entity tiki100_core is
     -- RxD pins, or with sera_ext = '1' whole characters (see z80_dart: the
     -- receiver takes at most one per character time at the programmed
     -- rate). sera_cts_n / sera_dcd_n: '1' = no cable (as on the board with
-    -- nothing connected).
+    -- nothing connected). sera_dtr_n: DTR from the DART (WR5 D7).
     sera_txd      : out std_logic;
     sera_rxd      : in  std_logic := '1';
     sera_cts_n    : in  std_logic := '1';
     sera_dcd_n    : in  std_logic := '1';
+    sera_dtr_n    : out std_logic;
     sera_ext      : in  std_logic := '0';
     sera_rx_data  : in  std_logic_vector(7 downto 0) := (others => '0');
     sera_rx_valid : in  std_logic := '0';
@@ -472,7 +473,7 @@ begin
       txda     => sera_txd,
       rxda     => sera_rxd,
       rtsa_n   => open,
-      dtra_n   => open,
+      dtra_n   => sera_dtr_n,
       ctsa_n   => sera_cts_n,
       dcda_n   => sera_dcd_n,
       txcb     => ctc_zc(1),

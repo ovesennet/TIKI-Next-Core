@@ -23,6 +23,7 @@
 #include "hd.h"
 #include "hw.h"
 #include "ff.h"
+#include "version.h"     /* CORE_VERSION, made by build.ps1 from VERSION */
 
 #define LIST_TOP  3
 #define LIST_ROWS 19
@@ -523,7 +524,7 @@ static void draw_drive(uint8_t d)
 static void draw_main(uint8_t sel)
 {
     uint8_t i;
-    title(" Tiki-100 disk menu");
+    title(" TIKI-100 disk menu                v" CORE_VERSION);
     for (i = 0; i < 4; i++)
         draw_drive(i);
     for (i = 0; i < NITEMS; i++)

@@ -79,6 +79,26 @@ Self-checking, a few seconds. Checks: input mode after reset, mode 0 (read gives
 
 **Result (8 December 2026):** all checks pass.
 
+## `tb_ks3_modem` – the modem
+
+```powershell
+./sim/run_tb_modem.ps1
+```
+
+Self-checking, a few minutes. Builds `firmware/modem` first (needs SDCC) and runs it on the modem CPU (`ks3_modem`), against a byte-level model of the ESP's AT firmware, three times at once with the generic `ESP_MODE`: 0 is firmware without passive receive (`AT+CIPRECVMODE=1` gives `ERROR`, data comes as `+IPD,n:data`); 1 and 2 hold incoming data, say `+IPD,n` and hand it out on `AT+CIPRECVDATA=n`, answering as AT 1.7 (`+CIPRECVDATA,n:data`, an empty fetch gives n = 0) or AT 2.x (`+CIPRECVDATA:n,data`, an empty fetch gives `ERROR`). The script fails unless all three print `TEST PASSED`. The model answers (normal mode: `AT`, `ATE0`, `AT+CIPMUX=0`, `AT+CIPMODE=0`, `AT+GMR`, `AT+CIPCLOSE`, `AT+CIPSTART` to the host `bbs.test` or a DNS failure, `AT+CIPSEND=n` with `>` and `SEND OK`, and on request `+IPD` data and `CLOSED`). A firmware millisecond is 100 µs here (`MS_DIV` 2000). Checks: the ESP set-up at start; `AT` with echo; `ATI`; `AT+GMR` passed on; `ATDT` to an unknown host → `NO CARRIER`; `ATDT bbs.test` ended with CR LF (as terminals like the first SERTERM send) → `CONNECT`, DCD on, port 23, and the LF not sent on; typed data out through `CIPSEND` with CR as CR NUL; `+IPD` data in with the telnet commands taken out (`IAC WILL ECHO` answered with `IAC DO ECHO`, `IAC IAC` as one FF); `+++` → `OK` while still connected; `ATO` → `CONNECT`; `ATH` → `OK`, DCD off, `CIPCLOSE` sent; a port number (2323); the other end closing → `NO CARRIER`; DTR dropped → `NO CARRIER`; `ATI` names passive receive when it is in use; a 600-byte burst reaches the Tiki whole and in order (in passive mode fetched with `AT+CIPRECVDATA=256`).
+
+**Result (10 December 2026):** all checks pass for all three ESP models. The CR LF dial check was added after the first board test failed every `ATDT` (the LF aborted the dial); the burst check after telehack's `starwars` overflowed the ESP buffer on the board.
+
+## `tb_ks3_esp_uart` – the UART to the ESP
+
+```powershell
+./sim/run_tb_esp_uart.ps1
+```
+
+Self-checking, a few seconds. The ESP is a serial sender at 115200 8N1. Checks: a 3000-byte burst with nothing reading is all kept and read back in order at one pop per clock (the 32 KB block RAM is read one address ahead); with a reader that takes each byte at the first clock edge `rx_valid` shows it, every byte is right (not the RAM's old output); `esp_cts_n` stays low; bytes written with `tx_wr` go out on `esp_tx` in order.
+
+**Result (11 December 2026):** all checks pass. **The testbench itself has been tested:** showing "data waiting" one clock early (the write pointer instead of the delayed one) fails the live-reader check.
+
 ## `tb_z80_dart` – the DART
 
 ```powershell

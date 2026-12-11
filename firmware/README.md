@@ -6,7 +6,9 @@ Firmware for the helper CPU on the Next (SD card, FAT file system, disk menu), s
 src/           Our code: crt0.s (start-up), hw.h (I/O ports), sd.c (SD card in SPI
                mode), diskio.c (FatFs disk layer), ffconf.h (FatFs settings), main.c
 third_party/   FatFs (unmodified)
-build.ps1      Builds build/TIKIHELP.BIN and copies it to the SD card folder
+build.ps1      Builds build/TIKIHELP.BIN and copies it to the SD card folder. Writes
+               build/version.h (CORE_VERSION from the repo's VERSION file) for the
+               disk menu's title
 ```
 
 The program runs at 0000–9FFF (code, from 0080) with its data at A000 and the stack below C000; C000–FFFF is the window onto the SRAM pages (see `hw.h`). The SRAM area is loaded by the Next firmware from `machines/tiki100/TIKIHELP.BIN` (`resource=TIKIHELP.BIN,1` in `core.cfg`). `main.c` checks the hardware version (port FE) against its own.

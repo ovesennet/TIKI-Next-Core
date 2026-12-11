@@ -4,11 +4,19 @@ An FPGA recreation of the **Tiki-100** (originally Kontiki-100), the Norwegian Z
 
 The goal is a core that is faithful to the original and runs on the **ZX Spectrum Next** (KS3 / Issue 5), with a MiSTer port possible later. As far as we know there is no earlier FPGA implementation of the Tiki-100. The only emulation so far is software (MAME and Djupdal's emulator).
 
-> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard is built in too (not yet tried on the board). Sound works through the audio jack and speaker. Floppy disk images load from the SD card, with an on-screen disk menu. See [Progress](#progress).
+> **Status: early development.** On the Next KS3 the core boots the original monitor ROM and asks for a floppy, on HDMI and VGA. The Next keyboard works as the Tiki keyboard; a PS/2 keyboard works too. Sound works through the audio jack and speaker. Floppy disk images load from the SD card, with an on-screen disk menu. See [Progress](#progress).
 
 ![The Tiki-100 monitor booting in simulation](docs/images/first-boot-simulation.png)
 
 *The original v2.03 W monitor ROM running on the core in GHDL, 2 seconds after power-on.*
+
+## Version
+
+The current version is in [`VERSION`](VERSION) (**0.9.0**). Each new version of the core raises it (0.9.1, 0.9.2 …); 1.0.0 will be the first release. The builds take it from there and show it in three places:
+
+- the Next's cores menu: `core.cfg` gets `name=TIKI-100 v0.9.0` (set by `platform/zxnext_ks3/vivado/build.ps1`). The Next's `core.cfg` has no version field of its own;
+- the title of the disk menu (DRIVE button or F12): `TIKI-100 disk menu  v0.9.0`;
+- the modem's `ATI` answer on serial port A.
 
 ## The Tiki-100 at a glance
 
@@ -32,13 +40,13 @@ The goal is a core that is faithful to the original and runs on the **ZX Spectru
 | ✅ | 1440×576 50 Hz output (VGA/HDMI) | Draws from graphics RAM; matches MAME pixel for pixel in simulation. Fills the height on a real monitor. If the picture is small, set the monitor's picture format for this mode to fill/16:9 |
 | ✅ | The Tiki-100 core on the Next | Boots the monitor ROM (loaded from the SD card) and asks for a floppy, on a real KS3 |
 | ✅ | Keyboard | The Next keyboard mapped to the Tiki matrix; [key table](platform/zxnext_ks3/README.md#keyboard). Works on the board |
-| 🔶 | PS/2 keyboard | Positional mapping as in MAME, numeric keypad included; [key table](platform/zxnext_ks3/README.md#ps2-keyboard). Checked in simulation, not yet tried on the board |
+| ✅ | PS/2 keyboard | Positional mapping as in MAME, numeric keypad included; [key table](platform/zxnext_ks3/README.md#ps2-keyboard). Works on the board (10 December 2026), Norwegian keys and F11 / F12 included |
 | ✅ | CTC and interrupts | Z80 CTC with mode 2 interrupts; the monitor's 62.5 Hz keyboard interrupt works on the board |
 | 🔶 | Sound (AY) | AY-3-8912 written from the data sheet, checked in simulation; on the Next through a delta-sigma DAC to the audio jack (both channels) and the internal speaker. Beeps, game sound effects and music work on the board, also over HDMI audio (48 kHz); the jack has a low-pass and a return-to-zero DAC against distortion |
 | 🔶 | Floppy | FD1767 controller at sector level with disk images; boots TIKO in simulation |
 | 🔶 | Floppy (disk images from SD card) | Helper CPU reads FAT from the SD card and mounts `TIKI100/A.DSK` / `B.DSK`; TIKO boots and runs on the board. Writes go back into the `.dsk` file 1 s after the last write; works on the board (files created, renamed and deleted in TIKO). On-screen disk menu (DRIVE side button or F12) to choose images from either card, eject, write protect, reset; works on the board. Key help page (NMI side button or F11); works on the board |
 | 🔶 | Hard disk | WD1010 hard disk card on ports 20-27, two 8 MB images served sector by sector from the SD card by the helper; disk menu entries for hard disks 0 and 1. TIKO boots from a hard disk image; works on the board (7 December 2026) |
-| 🔶 | Serial | Z80 DART written and checked in simulation; on the Next, serial port A goes to the ESP Wi-Fi module at 115200 baud, whatever rate the Tiki software sets. Test program `software/serterm`: `AT` gives `OK` on the board (10 December 2026). Modem emulation for BBSs is planned |
+| 🔶 | Serial | Z80 DART written and checked in simulation; on the Next, serial port A goes to the ESP Wi-Fi module at 115200 baud, whatever rate the Tiki software sets. Test program `software/serterm`: `AT` gives `OK` on the board (10 December 2026). Hayes modem emulation (`ATDT host:port` to telnet BBSs) built and checked in simulation, not yet tried on the board; see [firmware/modem](firmware/modem/) |
 | ⬜ | Display options, MiSTer port | |
 
 Detailed plan: [docs/tiki100-fpga-plan.md](docs/tiki100-fpga-plan.md)
@@ -107,6 +115,7 @@ Details: [platform/zxnext_ks3/README.md](platform/zxnext_ks3/README.md)
 | [`rtl/third_party/`](rtl/third_party/) | Reused code (T80, AY …) under its own licences |
 | [`platform/zxnext_ks3/`](platform/zxnext_ks3/) | Top level, pins, build and SD card files for the Next KS3 |
 | [`sim/`](sim/) | Testbenches and run scripts |
+| [`firmware/`](firmware/) | C programs for the Next's extra CPUs: the helper (SD card, disk menu) and [`modem`](firmware/modem/) (Hayes modem on the ESP Wi-Fi module) |
 | [`software/`](software/) | Tiki-100 programs for testing the core: [`gfxtest`](software/gfxtest/) (graphics mode test) [`raster`](software/raster/) (printer port sync and PIO line interrupts) and [`serterm`](software/serterm/) (terminal on serial port A, the ESP Wi-Fi module on the Next), each on a floppy image |
 | [`tools/`](tools/) | Helper scripts (PROM decoder, image conversion) |
 | [`docs/`](docs/) | Plan, research and hardware documentation |

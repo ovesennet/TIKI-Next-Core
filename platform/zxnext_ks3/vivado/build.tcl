@@ -70,6 +70,13 @@ switch -- $top {
     lappend sources [file join $plat rtl ks3_helper.vhd]
     lappend sources [file join $plat rtl ks3_tiki_system.vhd]
     lappend sources [file join $plat rtl ks3_esp_uart.vhd]
+    # the modem CPU's program, made by firmware/modem/build.ps1
+    set modem_pkg [file join $root firmware modem build modem_rom_pkg.vhd]
+    if {![file exists $modem_pkg]} {
+      error "$modem_pkg is missing: run firmware/modem/build.ps1 first"
+    }
+    lappend sources $modem_pkg
+    lappend sources [file join $plat rtl ks3_modem.vhd]
     lappend sources [file join $plat rtl tiki100_top_ks3.vhd]
     lappend xdcs [file join $plat constraints tiki100_top_ks3.xdc]
   }

@@ -15,7 +15,10 @@ if (-not (Test-Path $sdcc)) { throw "SDCC not found in $bin. Set `$env:SDCC_BIN.
 
 $out = Join-Path $here 'build'
 New-Item -ItemType Directory -Force $out | Out-Null
-$cflags = @('-mz80', '--opt-code-size', '--std-sdcc11', '-I', "$here/src", '-I', "$here/third_party/fatfs")
+# the core's version (VERSION in the repo root) as CORE_VERSION in build/version.h
+$version = (Get-Content (Join-Path $root 'VERSION') -TotalCount 1).Trim()
+Set-Content (Join-Path $out 'version.h') "#define CORE_VERSION `"$version`"" -Encoding ascii
+$cflags = @('-mz80', '--opt-code-size', '--std-sdcc11', '-I', "$here/src", '-I', "$here/third_party/fatfs", '-I', $out)
 $csrc = @("$here/src/main.c", "$here/src/disk.c", "$here/src/menu.c", "$here/src/osd.c",
           "$here/src/keys.c", "$here/src/sd.c", "$here/src/diskio.c", "$here/src/hd.c",
           "$here/third_party/fatfs/ff.c", "$here/third_party/fatfs/ffunicode.c")

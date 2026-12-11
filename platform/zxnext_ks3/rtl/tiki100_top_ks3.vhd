@@ -125,6 +125,9 @@ end entity;
 architecture rtl of tiki100_top_ks3 is
   signal sera_tx_data, sera_rx_data : std_logic_vector(7 downto 0);
   signal sera_tx_done, sera_rx_valid, sera_rx_ready : std_logic;
+  signal sera_dtr_n, sera_dcd_n, sera_cts_n : std_logic;
+  signal esp_rx_data, esp_tx_data : std_logic_vector(7 downto 0);
+  signal esp_rx_valid, esp_rx_ready, esp_tx_wr, esp_tx_full : std_logic;
 
   -- clocks
   signal pll_fb, pll_clk0, pll_locked     : std_logic;
@@ -271,15 +274,39 @@ begin
   ---------------------------------------------------------------------------
   -- The Tiki-100 with the helper CPU, SRAM and SD card
   ---------------------------------------------------------------------------
+  -- serial port A: a Hayes modem (its own CPU) on the ESP Wi-Fi module
+  modem : entity work.ks3_modem
+    port map (
+      clk           => clk_sys,
+      reset         => sys_rst,
+      tiki_tx_data  => sera_tx_data,
+      tiki_tx_done  => sera_tx_done,
+      tiki_rx_data  => sera_rx_data,
+      tiki_rx_valid => sera_rx_valid,
+      tiki_rx_ready => sera_rx_ready,
+      tiki_dtr_n    => sera_dtr_n,
+      tiki_dcd_n    => sera_dcd_n,
+      tiki_cts_n    => sera_cts_n,
+      esp_rx_data   => esp_rx_data,
+      esp_rx_valid  => esp_rx_valid,
+      esp_rx_ready  => esp_rx_ready,
+      esp_tx_data   => esp_tx_data,
+      esp_tx_wr     => esp_tx_wr,
+      esp_tx_full   => esp_tx_full,
+      dbg_wr        => open,
+      dbg_char      => open
+    );
+
   esp : entity work.ks3_esp_uart
     port map (
       clk       => clk_sys,
       reset     => sys_rst,
-      tx_data   => sera_tx_data,
-      tx_done   => sera_tx_done,
-      rx_data   => sera_rx_data,
-      rx_valid  => sera_rx_valid,
-      rx_ready  => sera_rx_ready,
+      tx_data   => esp_tx_data,
+      tx_wr     => esp_tx_wr,
+      tx_full   => esp_tx_full,
+      rx_data   => esp_rx_data,
+      rx_valid  => esp_rx_valid,
+      rx_ready  => esp_rx_ready,
       esp_tx    => esp_tx_o,
       esp_rx    => esp_rx_i,
       esp_cts_n => esp_cts_n_o
@@ -307,6 +334,9 @@ begin
       sera_rx_data  => sera_rx_data,
       sera_rx_valid => sera_rx_valid,
       sera_rx_ready => sera_rx_ready,
+      sera_dtr_n    => sera_dtr_n,
+      sera_dcd_n    => sera_dcd_n,
+      sera_cts_n    => sera_cts_n,
       ram_addr   => ram_addr_o,
       ram_data   => ram_data_io,
       ram_cs_n   => ram_cs_n_o,

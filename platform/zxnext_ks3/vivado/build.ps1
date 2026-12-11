@@ -23,6 +23,16 @@ if (-not $vivado) {
 }
 if (-not $vivado) { throw "Vivado not found. Set `$env:VIVADO to the path of vivado.bat." }
 
+# the Tiki core needs the modem CPU's program (firmware/modem), and the
+# cores menu shows the version from VERSION (core.cfg's name= line)
+if ($Top -eq 'tiki100_top_ks3') {
+    & (Join-Path $here '../../../firmware/modem/build.ps1')
+    $version = (Get-Content (Join-Path $here '../../../VERSION') -TotalCount 1).Trim()
+    $cfg = Join-Path $here '../sdcard/machines/tiki100/core.cfg'
+    $lines = Get-Content $cfg | ForEach-Object { if ($_ -like 'name=*') { "name=TIKI-100 v$version" } else { $_ } }
+    [IO.File]::WriteAllText((Resolve-Path $cfg), (($lines -join "`n") + "`n"))
+}
+
 $out = if ($Generic) { Join-Path $here "build\${Top}_test" } else { Join-Path $here "build\$Top" }
 New-Item -ItemType Directory -Force $out | Out-Null
 

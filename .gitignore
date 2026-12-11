@@ -33,3 +33,6 @@ platform/*/sdcard/**/TIKIHELP.BIN
 
 # Build output of the Tiki-100 test programs
 software/*/build/
+
+# Modem firmware build output (modem_rom_pkg.vhd is made from it)
+firmware/modem/build/
