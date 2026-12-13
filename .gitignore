@@ -1,0 +1,38 @@
+# ROMs are not distributed
+roms/*
+!roms/README.md
+# ...also not the copies put next to the core for the SD card
+platform/*/sdcard/**/*.ROM
+platform/*/sdcard/**/*.rom
+
+# Simulation
+sim/out/
+*.cf
+*.ghw
+*.vcd
+*.ppm
+
+# Vivado
+platform/*/vivado/build/
+*.jou
+*.log
+*.str
+.Xil/
+*.bit
+
+# Large PDF scans (remove this line if you want them in git)
+docs/hardware/*.pdf
+
+# Firmware build output (TIKIHELP.BIN is copied to the SD card folder)
+firmware/build/
+
+# Key-test core (diagnosis build, not part of the release)
+platform/zxnext_ks3/sdcard/machines/tikitest/
+# ...and the helper firmware copied there by firmware/build.ps1
+platform/*/sdcard/**/TIKIHELP.BIN
+
+# Build output of the Tiki-100 test programs
+software/*/build/
+
+# Modem firmware build output (modem_rom_pkg.vhd is made from it)
+firmware/modem/build/
