@@ -36,3 +36,6 @@ software/*/build/
 
 # Modem firmware build output (modem_rom_pkg.vhd is made from it)
 firmware/modem/build/
+
+# Release packages (zips uploaded to GitHub releases)
+releases/
